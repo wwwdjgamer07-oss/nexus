@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.Nexus" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/launch_background</item>
+    </style>
+    <!-- Matches the app's dark theme, so launching does not flash white. -->
+    <style name="Theme.Nexus.Dark">
+        <item name="android:windowBackground">@color/launch_background_dark</item>
+    </style>
+</resources>

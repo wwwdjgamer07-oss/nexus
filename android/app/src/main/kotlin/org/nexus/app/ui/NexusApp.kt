@@ -1,0 +1,129 @@
+package org.nexus.app.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import org.nexus.app.R
+import org.nexus.app.core.ChatsViewModel
+import org.nexus.app.core.DeviceProfile
+import org.nexus.app.core.DeviceViewModel
+import org.nexus.app.ui.ai.CommunityAiScreen
+import org.nexus.app.ui.chats.ChatsScreen
+import org.nexus.app.ui.chats.ConversationScreen
+import org.nexus.app.ui.mesh.MeshScreen
+import org.nexus.app.ui.settings.SettingsScreen
+import org.nexus.app.ui.theme.NexusTheme
+
+private enum class Tab(val label: String, @DrawableRes val icon: Int) {
+    Chats("Chats", R.drawable.ic_chat),
+    Mesh("Mesh", R.drawable.ic_mesh),
+    Ai("AI", R.drawable.ic_spark),
+    Settings("Settings", R.drawable.ic_settings),
+}
+
+/** Four tabs plus one conversation on top, so a navigation library is not needed yet. */
+@Composable
+fun NexusApp(deviceVm: DeviceViewModel, theme: NexusTheme, onTheme: (NexusTheme) -> Unit) {
+    val chatsVm: ChatsViewModel = viewModel()
+    val device by deviceVm.device.collectAsStateWithLifecycle()
+    val chats by chatsVm.chats.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableStateOf(Tab.Chats) }
+    var openChat by rememberSaveable { mutableStateOf<String?>(null) }
+
+    BackHandler(openChat != null || tab != Tab.Chats) {
+        if (openChat != null) openChat = null else tab = Tab.Chats
+    }
+
+    AnimatedContent(
+        openChat,
+        transitionSpec = {
+            val direction = if (targetState != null) 1 else -1
+            (slideInHorizontally { direction * it / 4 } + fadeIn()) togetherWith (slideOutHorizontally { -direction * it / 4 } + fadeOut())
+        },
+        label = "conversation",
+    ) { id ->
+        val chat = chats.find { it.id == id }
+        if (chat != null) {
+            // Also covers messages that arrive while the chat is open.
+            LaunchedEffect(chat.unread) { if (chat.unread > 0) chatsVm.markRead(chat.id) }
+            ConversationScreen(
+                chat,
+                onBack = { openChat = null },
+                onSend = { chatsVm.send(chat.id, it) },
+                onAttach = { chatsVm.sendSampleFile(chat.id) },
+            )
+        } else {
+            device?.let { Tabs(tab, { tab = it }, chats.count { c -> c.unread > 0 }, it, deviceVm, chatsVm, theme, onTheme) { c -> openChat = c } }
+        }
+    }
+}
+
+@Composable
+private fun Tabs(
+    tab: Tab,
+    onTab: (Tab) -> Unit,
+    unreadChats: Int,
+    device: DeviceProfile,
+    deviceVm: DeviceViewModel,
+    chatsVm: ChatsViewModel,
+    theme: NexusTheme,
+    onTheme: (NexusTheme) -> Unit,
+    onOpenChat: (String) -> Unit,
+) {
+    Scaffold(
+        bottomBar = {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                Tab.entries.forEach {
+                    NavigationBarItem(
+                        selected = it == tab,
+                        onClick = { onTab(it) },
+                        icon = { Icon(painterResource(it.icon), null) },
+                        label = { Text(if (it == Tab.Chats && unreadChats > 0) "${it.label} ($unreadChats)" else it.label) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.onSurface,
+                            // The accent colour is too faint for text this small.
+                            selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                        ),
+                    )
+                }
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { inner ->
+        Box(Modifier.padding(inner).consumeWindowInsets(inner).imePadding()) {
+            when (tab) {
+                Tab.Chats -> ChatsScreen(chatsVm, device, onOpenChat)
+                Tab.Mesh -> MeshScreen(viewModel(), device)
+                Tab.Ai -> CommunityAiScreen(viewModel(), device)
+                Tab.Settings -> SettingsScreen(deviceVm, device, theme, onTheme)
+            }
+        }
+    }
+}

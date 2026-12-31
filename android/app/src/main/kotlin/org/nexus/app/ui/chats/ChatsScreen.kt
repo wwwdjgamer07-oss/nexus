@@ -1,0 +1,123 @@
+package org.nexus.app.ui.chats
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Badge
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.nexus.app.R
+import org.nexus.app.core.Chat
+import org.nexus.app.core.ChatsViewModel
+import org.nexus.app.core.DeviceProfile
+import org.nexus.app.core.Message
+import org.nexus.app.ui.Avatar
+import org.nexus.app.ui.ConservationBanner
+import org.nexus.app.ui.DeviceBadge
+import org.nexus.app.ui.Glyph
+import org.nexus.app.ui.RoutePill
+import org.nexus.app.ui.ScreenTitle
+import org.nexus.app.ui.plainFieldColors
+import org.nexus.app.ui.timeLabel
+
+@Composable
+fun ChatsScreen(vm: ChatsViewModel, device: DeviceProfile, onOpen: (String) -> Unit) {
+    val query by vm.query.collectAsStateWithLifecycle()
+    val chats by vm.results.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            ScreenTitle("Chats")
+            DeviceBadge(device)
+        }
+        TextField(
+            value = query,
+            onValueChange = vm::search,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            placeholder = { Text("Search chats and messages") },
+            leadingIcon = { Glyph(R.drawable.ic_search, null) },
+            trailingIcon = if (query.isEmpty()) null else {
+                { IconButton({ vm.search("") }) { Glyph(R.drawable.ic_close, "Clear search") } }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(24.dp),
+            colors = plainFieldColors(),
+        )
+        if (device.paused) ConservationBanner(device.batteryPct, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp))
+        if (chats.isEmpty()) {
+            Text(
+                "Nothing matches \"${query.trim()}\".",
+                Modifier.fillMaxWidth().padding(32.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+        LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
+            items(chats, key = { it.id }) { ChatRow(it, Modifier.animateItem()) { onOpen(it.id) } }
+        }
+    }
+}
+
+@Composable
+private fun ChatRow(chat: Chat, modifier: Modifier, onClick: () -> Unit) {
+    val last = chat.messages.lastOrNull()
+    val unread = chat.unread > 0
+    Row(
+        modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp, 10.dp),
+        Arrangement.spacedBy(12.dp),
+    ) {
+        Avatar(chat.name)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Text(chat.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (last != null) {
+                    Text(timeLabel(last.sentAt), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                if (last?.mine == true) DeliveryTick(last.delivery, MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    last?.preview().orEmpty(),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (unread) FontWeight.Medium else FontWeight.Normal,
+                    color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (unread) {
+                    Badge(
+                        Modifier.semantics { contentDescription = "${chat.unread} unread" },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = Color.White,
+                    ) { Text(if (chat.unread > 99) "99+" else "${chat.unread}") }
+                }
+            }
+            RoutePill(chat.route, chat.hops)
+        }
+    }
+}
+
+private fun Message.preview() = text.ifEmpty { attachment?.name.orEmpty() }
