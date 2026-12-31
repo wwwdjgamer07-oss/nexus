@@ -1,0 +1,50 @@
+{
+  ".claude/settings.json": {
+    "mtime": 1798722433.4305806,
+    "seen": 1798722836.5115242,
+    "ast_hash": "006012ec5a3dce23a1175d927b6408ad",
+    "semantic_hash": ""
+  },
+  "nexus-core/Cargo.toml": {
+    "mtime": 1798722778.2412922,
+    "seen": 1798722836.5115242,
+    "ast_hash": "8872103e7f42f56f1fbbc22dd04b472e",
+    "semantic_hash": ""
+  },
+  "nexus-core/src/db/mod.rs": {
+    "mtime": 1798723044.3803546,
+    "seen": 1798723063.3913543,
+    "ast_hash": "a493b280c82b7f01fe106cfb88784333",
+    "semantic_hash": ""
+  },
+  "nexus-core/src/device/mod.rs": {
+    "mtime": 1798722778.3589795,
+    "seen": 1798722836.5115242,
+    "ast_hash": "ccc78bd1aec9d1463d17659a9fb753b8",
+    "semantic_hash": ""
+  },
+  "nexus-core/src/lib.rs": {
+    "mtime": 1798722778.2941113,
+    "seen": 1798722836.5115242,
+    "ast_hash": "1686e5f79c78e03fec12f8ebe7dd1ba5",
+    "semantic_hash": ""
+  },
+  "nexus-core/tests/phase1_db.rs": {
+    "mtime": 1798723025.3416345,
+    "seen": 1798723032.7136436,
+    "ast_hash": "0a1f031f0c2a27b042e07ddd681dfb33",
+    "semantic_hash": ""
+  },
+  ".claude/CLAUDE.md": {
+    "mtime": 1798722433.7372456,
+    "seen": 1798722836.5115242,
+    "ast_hash": "9b31786b637be3c13978bec4c2330752",
+    "semantic_hash": ""
+  },
+  "CLAUDE.md": {
+    "mtime": 1798723025.0074878,
+    "seen": 1798723032.7136436,
+    "ast_hash": "a90309e0a9590139adc00cfcb97dee3a",
+    "semantic_hash": ""
+  }
+}
