@@ -1,3 +1,7 @@
 <resources>
     <string name="app_name">Nexus</string>
+    <plurals name="devices_connected">
+        <item quantity="one">%d device connected</item>
+        <item quantity="other">%d devices connected</item>
+    </plurals>
 </resources>

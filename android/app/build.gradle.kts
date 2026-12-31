@@ -29,6 +29,7 @@ android {
         }
     }
     buildFeatures { compose = true }
+    testOptions.unitTests.isReturnDefaultValues = true // android.util.Log
 }
 
 /** Compiles `nexus-core` for every ABI. Needs `cargo install cargo-ndk` and the NDK above. */

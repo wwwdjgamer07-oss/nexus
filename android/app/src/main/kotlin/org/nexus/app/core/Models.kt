@@ -42,31 +42,44 @@ data class Chat(
     val id: String,
     val name: String,
     val route: Route,
-    val hops: Int,
     val unread: Int,
     val messages: List<Message>,
 )
 
+/** Fastest first. */
 enum class Radio(val label: String) {
     WifiAware("Wi-Fi Aware"),
     WifiDirect("Wi-Fi Direct"),
     Ble("BLE"),
 }
 
-/** How a peer is reached right now. */
-data class Link(val hops: Int, val rssiDbm: Int)
+enum class RadioState(val label: String) {
+    Off("Off"),
+    Searching("Searching"),
+    Paused("Paused"),
+    Unavailable("Turned off"),
+    Unsupported("Not supported"),
+    NoPermission("Not allowed"),
+}
 
-/** `link` is null while the peer is out of range. */
-data class Contact(val name: String, val keyPrefix: String, val link: Link?)
+/** A device connected right now, over one or more radios, fastest first. Only Bluetooth reports the signal. */
+data class Neighbour(val peerId: String, val radios: List<Radio>, val rssiDbm: Int?, val relaysFor: Set<String>) {
+    val radio get() = radios.first()
+}
+
+/** `link` is null while out of range. `chance` is how likely they get a message anyway, 0 to 1. */
+data class Contact(val name: String, val keyPrefix: String, val link: Neighbour?, val relayed: Boolean, val chance: Double)
 
 data class Gateway(val name: String, val keyPrefix: String, val hops: Int, val trusted: Boolean, val expiresAt: Long)
 
 data class MeshState(
     val contacts: List<Contact>,
-    /** Null while no radio is running. */
-    val radio: Radio?,
+    /** Connected devices that are not contacts. They relay messages but cannot read them. */
+    val strangers: List<Neighbour>,
+    val radios: Map<Radio, RadioState>,
     val gateway: Gateway?,
     val queuedMessages: Int,
+    val relaying: Int,
     val queuedIntel: Int,
     val quarantinePending: Int,
     val communityDocs: Int,

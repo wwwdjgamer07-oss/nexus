@@ -2,17 +2,21 @@ package org.nexus.app.core
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.nexus.app.core.ffi.ChatRecord
 import org.nexus.app.core.ffi.Core
 import org.nexus.app.core.ffi.DeviceLimits
 import org.nexus.app.core.ffi.DeviceProfile
+import org.nexus.app.core.ffi.Link
 import org.nexus.app.core.ffi.StatusRecord
 import org.nexus.app.core.ffi.deviceLimits
 import org.nexus.app.core.ffi.deviceProfile
@@ -32,15 +36,31 @@ class NexusCoreRepository(
     private val _startupError = MutableStateFlow<String?>(null)
     override val startupError: StateFlow<String?> = _startupError.asStateFlow()
 
-    /** One call at a time, so an older snapshot never replaces a newer one. Guards the two below. */
+    // Written by the mesh.
+    val neighbours = MutableStateFlow<List<Neighbour>>(emptyList())
+    val radios = MutableStateFlow<Map<Radio, RadioState>>(emptyMap())
+
+    /** Changes when there may be something new to send. */
+    val outgoing = MutableStateFlow(0)
+    private val meshChanges = Channel<Unit>(Channel.CONFLATED)
+
+    /** One call at a time, so an older snapshot never replaces a newer one. Guards the three below. */
     private val dispatcher = Dispatchers.IO.limitedParallelism(1)
     private var core: Core? = null
     private var applied: DeviceLimits? = null
+    private var records: Pair<List<ChatRecord>, StatusRecord>? = null
 
     init {
         scope.launch(dispatcher) {
             combine(readings, simulateLowBattery) { real, low -> if (low) real.copy(batteryPct = 12) else real }
                 .collect(::onReadings)
+        }
+        scope.launch(dispatcher) { combine(neighbours, radios) { _, _ -> }.collect { publish() } }
+        scope.launch(dispatcher) {
+            for (change in meshChanges) {
+                outgoing.update { it + 1 } // a message taken from one device may go on to another
+                tryRefresh()
+            }
         }
     }
 
@@ -59,6 +79,7 @@ class NexusCoreRepository(
                 open.setProfile(profile, now())
                 applied = limits
             }
+            opened().setBattery(r.batteryPct.toUByte())
             _startupError.value = null
             // Also moves expired messages and gateways along.
             refresh()
@@ -72,7 +93,21 @@ class NexusCoreRepository(
 
     override suspend fun markRead(chatId: String) = change { it.markRead(chatId) }
 
-    override suspend fun send(chatId: String, text: String) = change { it.sendMessage(chatId, text, now()) }
+    override suspend fun send(chatId: String, text: String) {
+        change { it.sendMessage(chatId, text, now()) }
+        outgoing.update { it + 1 }
+    }
+
+    /** Waits until storage is open. The caller closes the link. */
+    suspend fun openLink(initiator: Boolean, maxPacket: Int): Link {
+        device.first { it != null }
+        return withContext(dispatcher) { opened().openLink(initiator, maxPacket.toUInt()) }
+    }
+
+    /** Messages or routes came in over the mesh. */
+    fun onMeshChange() {
+        meshChanges.trySend(Unit)
+    }
 
     override suspend fun addContact(code: String, name: String) = change { it.addContact(code, name, now()) }
 
@@ -87,6 +122,10 @@ class NexusCoreRepository(
     private suspend fun change(action: (Core) -> Unit) = withContext(dispatcher) {
         action(opened())
         // The change is saved. If only this reload fails, reporting an error would invite a repeat.
+        tryRefresh()
+    }
+
+    private fun tryRefresh() {
         try {
             refresh()
         } catch (_: Exception) {
@@ -96,27 +135,43 @@ class NexusCoreRepository(
     // shortcut: reloads every chat after each change, load only what changed once histories get long
     private fun refresh() {
         val open = opened()
-        chats.value = open.chats(now()).map { it.toChat() }
-        mesh.value = open.status(now()).toMesh()
+        records = open.chats(now()) to open.status(now())
+        publish()
+    }
+
+    private fun publish() {
+        val (chatRecords, status) = records ?: return
+        val near = neighbours.value.associateBy { it.peerId }
+        val relayed = neighbours.value.flatMap { it.relaysFor }.toSet()
+        chats.value = chatRecords.map { chat ->
+            val route = when {
+                chat.peerId in near -> Route.Direct
+                chat.peerId in relayed -> Route.Relayed
+                else -> Route.Queued
+            }
+            chat.toChat(route)
+        }
+        mesh.value = status.toMesh(near, relayed, radios.value)
     }
 }
 
-// Until a radio reports peers, nobody is in range: every chat queues, and links are null.
-private fun ChatRecord.toChat() = Chat(
-    id, name, Route.Queued, 0, unread.toInt(),
+private fun ChatRecord.toChat(route: Route) = Chat(
+    id, name, route, unread.toInt(),
     messages.map { Message(it.id, it.mine, it.text, it.sentAt, it.delivery) },
 )
 
-private fun StatusRecord.toMesh() = MeshState(
-    contacts = peers.map { Contact(it.name, keyPrefix(it.id), null) },
-    radio = null,
+private fun StatusRecord.toMesh(near: Map<String, Neighbour>, relayed: Set<String>, radios: Map<Radio, RadioState>) = MeshState(
+    contacts = peers.map { Contact(it.name, keyPrefix(it.id), near[it.id], it.id in relayed, it.predictability) },
+    strangers = (near - peers.map { it.id }.toSet()).values.toList(),
+    radios = radios,
     gateway = gateways.firstOrNull()?.let {
         Gateway(it.name ?: "Unknown gateway", keyPrefix(it.id), it.hops.toInt(), it.trusted, it.expiresAt)
     },
     queuedMessages = counts.queuedMessages.toInt(),
+    relaying = counts.relaying.toInt(),
     queuedIntel = counts.queuedIntel.toInt(),
     quarantinePending = counts.quarantinePending.toInt(),
     communityDocs = counts.communityDocs.toInt(),
 )
 
-private fun keyPrefix(id: String) = id.take(8).chunked(4).joinToString(" ")
+fun keyPrefix(id: String) = id.take(8).chunked(4).joinToString(" ")

@@ -739,8 +739,6 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_nexus_core_checksum_func_power_mode(
     ): Int
-    external fun uniffi_nexus_core_checksum_method_core_acknowledge(
-    ): Int
     external fun uniffi_nexus_core_checksum_method_core_add_contact(
     ): Int
     external fun uniffi_nexus_core_checksum_method_core_chats(
@@ -749,15 +747,25 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_nexus_core_checksum_method_core_mark_read(
     ): Int
-    external fun uniffi_nexus_core_checksum_method_core_next_outgoing(
-    ): Int
-    external fun uniffi_nexus_core_checksum_method_core_receive_envelope(
+    external fun uniffi_nexus_core_checksum_method_core_open_link(
     ): Int
     external fun uniffi_nexus_core_checksum_method_core_send_message(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_set_battery(
     ): Int
     external fun uniffi_nexus_core_checksum_method_core_set_profile(
     ): Int
     external fun uniffi_nexus_core_checksum_method_core_status(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_link_next_packet(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_link_receive(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_link_relays_for(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_link_set_carries_messages(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_link_set_rssi(
     ): Int
     external fun uniffi_nexus_core_checksum_constructor_core_open(
     ): Int
@@ -788,8 +796,6 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_nexus_core_fn_constructor_core_open(`dir`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
     ): Long
-    external fun uniffi_nexus_core_fn_method_core_acknowledge(`ptr`: Long,`outboxId`: Long,`delivered`: Byte,uniffi_out_err: Pointer, 
-    ): Unit
     external fun uniffi_nexus_core_fn_method_core_add_contact(`ptr`: Long,`code`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_nexus_core_fn_method_core_chats(`ptr`: Long,`now`: Long,uniffi_out_err: Pointer, 
@@ -798,16 +804,30 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_nexus_core_fn_method_core_mark_read(`ptr`: Long,`chatId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_nexus_core_fn_method_core_next_outgoing(`ptr`: Long,`now`: Long,uniffi_out_err: Pointer, 
-    ): RustBuffer.ByValue
-    external fun uniffi_nexus_core_fn_method_core_receive_envelope(`ptr`: Long,`envelope`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
-    ): Byte
+    external fun uniffi_nexus_core_fn_method_core_open_link(`ptr`: Long,`initiator`: Byte,`maxPacket`: Int,uniffi_out_err: Pointer, 
+    ): Long
     external fun uniffi_nexus_core_fn_method_core_send_message(`ptr`: Long,`chatId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_nexus_core_fn_method_core_set_battery(`ptr`: Long,`batteryPct`: Byte,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_nexus_core_fn_method_core_set_profile(`ptr`: Long,`profile`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_nexus_core_fn_method_core_status(`ptr`: Long,`now`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_nexus_core_fn_clone_link(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_nexus_core_fn_free_link(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_nexus_core_fn_method_link_next_packet(`ptr`: Long,`now`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_nexus_core_fn_method_link_receive(`ptr`: Long,`packet`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_nexus_core_fn_method_link_relays_for(`ptr`: Long,`now`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_nexus_core_fn_method_link_set_carries_messages(`ptr`: Long,`on`: Byte,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_nexus_core_fn_method_link_set_rssi(`ptr`: Long,`dbm`: Short,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_nexus_core_fn_func_device_limits(`profile`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_nexus_core_fn_func_device_profile(`ramMb`: Int,`freeStorageMb`: Long,`cpuCores`: Int,`hasWifiAware`: Byte,`hasStrongbox`: Byte,`powerMode`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -942,9 +962,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_nexus_core_checksum_func_power_mode() and 0xFFFF) != 36814) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_nexus_core_checksum_method_core_acknowledge() and 0xFFFF) != 14308) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
     if ((lib.uniffi_nexus_core_checksum_method_core_add_contact() and 0xFFFF) != 33745) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -957,19 +974,34 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_nexus_core_checksum_method_core_mark_read() and 0xFFFF) != 18378) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_nexus_core_checksum_method_core_next_outgoing() and 0xFFFF) != 55742) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_nexus_core_checksum_method_core_receive_envelope() and 0xFFFF) != 57289) {
+    if ((lib.uniffi_nexus_core_checksum_method_core_open_link() and 0xFFFF) != 48031) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_core_send_message() and 0xFFFF) != 38992) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_set_battery() and 0xFFFF) != 53828) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_core_set_profile() and 0xFFFF) != 30742) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_core_status() and 0xFFFF) != 6994) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_link_next_packet() and 0xFFFF) != 20430) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_link_receive() and 0xFFFF) != 16383) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_link_relays_for() and 0xFFFF) != 53412) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_link_set_carries_messages() and 0xFFFF) != 61676) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_link_set_rssi() and 0xFFFF) != 62778) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_constructor_core_open() and 0xFFFF) != 36586) {
@@ -1135,6 +1167,29 @@ public object FfiConverterUByte: FfiConverter<UByte, Byte> {
 /**
  * @suppress
  */
+public object FfiConverterShort: FfiConverter<Short, Short> {
+    override fun lift(value: Short): Short {
+        return value
+    }
+
+    override fun read(buf: ByteBuffer): Short {
+        return buf.getShort()
+    }
+
+    override fun lower(value: Short): Short {
+        return value
+    }
+
+    override fun allocationSize(value: Short) = 2UL
+
+    override fun write(value: Short, buf: ByteBuffer) {
+        buf.putShort(value)
+    }
+}
+
+/**
+ * @suppress
+ */
 public object FfiConverterUInt: FfiConverter<UInt, Int> {
     override fun lift(value: Int): UInt {
         return value.toUInt()
@@ -1198,6 +1253,29 @@ public object FfiConverterLong: FfiConverter<Long, Long> {
 
     override fun write(value: Long, buf: ByteBuffer) {
         buf.putLong(value)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterDouble: FfiConverter<Double, Double> {
+    override fun lift(value: Double): Double {
+        return value
+    }
+
+    override fun read(buf: ByteBuffer): Double {
+        return buf.getDouble()
+    }
+
+    override fun lower(value: Double): Double {
+        return value
+    }
+
+    override fun allocationSize(value: Double) = 8UL
+
+    override fun write(value: Double, buf: ByteBuffer) {
+        buf.putDouble(value)
     }
 }
 
@@ -1398,14 +1476,9 @@ public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
 
 /**
  * Both databases and this device's identity. Calls block, so keep them off the main thread.
- * Where both locks are needed, `private` is always taken first.
+ * Locks are always taken in this order: a link's own state, `private`, `shared`, `routes`.
  */
 public interface CoreInterface {
-    
-    /**
-     * `delivered`: the recipient has it. Otherwise a relay took it.
-     */
-    fun `acknowledge`(`outboxId`: kotlin.Long, `delivered`: kotlin.Boolean)
     
     /**
      * Adds a trusted contact, or renames one, and returns the conversation ID.
@@ -1422,20 +1495,21 @@ public interface CoreInterface {
     fun `markRead`(`chatId`: kotlin.String)
     
     /**
-     * Next item a transport should try. Follow with [`Self::acknowledge`].
+     * Starts a connection to a nearby device. `initiator` is the side that connected;
+     * `max_packet` is the largest packet the radio can carry, at least 20 bytes.
      */
-    fun `nextOutgoing`(`now`: kotlin.Long): OutgoingRecord?
-    
-    /**
-     * Opens an envelope addressed to this device. False if the message was already known.
-     */
-    fun `receiveEnvelope`(`envelope`: kotlin.ByteArray, `now`: kotlin.Long): kotlin.Boolean
+    fun `openLink`(`initiator`: kotlin.Boolean, `maxPacket`: kotlin.UInt): Link
     
     /**
      * Saves the message, then seals and queues it. Once this returns, the message is safe:
      * if the queue is full it stays saved and is queued later.
      */
     fun `sendMessage`(`chatId`: kotlin.String, `text`: kotlin.String, `now`: kotlin.Long)
+    
+    /**
+     * Told to connected peers, so that they do not hand messages to a phone about to die.
+     */
+    fun `setBattery`(`batteryPct`: kotlin.UByte)
     
     /**
      * Call when battery, thermal state or free storage changes.
@@ -1449,7 +1523,7 @@ public interface CoreInterface {
 
 /**
  * Both databases and this device's identity. Calls block, so keep them off the main thread.
- * Where both locks are needed, `private` is always taken first.
+ * Locks are always taken in this order: a link's own state, `private`, `shared`, `routes`.
  */
 open class Core: Disposable, AutoCloseable, CoreInterface
 {
@@ -1564,24 +1638,6 @@ open class Core: Disposable, AutoCloseable, CoreInterface
 
     
     /**
-     * `delivered`: the recipient has it. Otherwise a relay took it.
-     */
-    @Throws(CoreException::class)override fun `acknowledge`(`outboxId`: kotlin.Long, `delivered`: kotlin.Boolean)
-        = 
-    callWithHandle {
-    uniffiRustCallWithError(CoreException) { _status ->
-    UniffiLib.uniffi_nexus_core_fn_method_core_acknowledge(
-        it,
-        
-        FfiConverterLong.lower(`outboxId`),
-        FfiConverterBoolean.lower(`delivered`),_status)
-}
-    }
-    
-    
-
-    
-    /**
      * Adds a trusted contact, or renames one, and returns the conversation ID.
      */
     @Throws(CoreException::class)override fun `addContact`(`code`: kotlin.String, `name`: kotlin.String, `now`: kotlin.Long): kotlin.String {
@@ -1647,35 +1703,18 @@ open class Core: Disposable, AutoCloseable, CoreInterface
 
     
     /**
-     * Next item a transport should try. Follow with [`Self::acknowledge`].
+     * Starts a connection to a nearby device. `initiator` is the side that connected;
+     * `max_packet` is the largest packet the radio can carry, at least 20 bytes.
      */
-    @Throws(CoreException::class)override fun `nextOutgoing`(`now`: kotlin.Long): OutgoingRecord? {
-            return FfiConverterOptionalTypeOutgoingRecord.lift(
+    @Throws(CoreException::class)override fun `openLink`(`initiator`: kotlin.Boolean, `maxPacket`: kotlin.UInt): Link {
+            return FfiConverterTypeLink.lift(
     callWithHandle {
     uniffiRustCallWithError(CoreException) { _status ->
-    UniffiLib.uniffi_nexus_core_fn_method_core_next_outgoing(
+    UniffiLib.uniffi_nexus_core_fn_method_core_open_link(
         it,
         
-        FfiConverterLong.lower(`now`),_status)
-}
-    }
-    )
-    }
-    
-
-    
-    /**
-     * Opens an envelope addressed to this device. False if the message was already known.
-     */
-    @Throws(CoreException::class)override fun `receiveEnvelope`(`envelope`: kotlin.ByteArray, `now`: kotlin.Long): kotlin.Boolean {
-            return FfiConverterBoolean.lift(
-    callWithHandle {
-    uniffiRustCallWithError(CoreException) { _status ->
-    UniffiLib.uniffi_nexus_core_fn_method_core_receive_envelope(
-        it,
-        
-        FfiConverterByteArray.lower(`envelope`),
-        FfiConverterLong.lower(`now`),_status)
+        FfiConverterBoolean.lower(`initiator`),
+        FfiConverterUInt.lower(`maxPacket`),_status)
 }
     }
     )
@@ -1697,6 +1736,22 @@ open class Core: Disposable, AutoCloseable, CoreInterface
         FfiConverterString.lower(`chatId`),
         FfiConverterString.lower(`text`),
         FfiConverterLong.lower(`now`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Told to connected peers, so that they do not hand messages to a phone about to die.
+     */override fun `setBattery`(`batteryPct`: kotlin.UByte)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_set_battery(
+        it,
+        
+        FfiConverterUByte.lower(`batteryPct`),_status)
 }
     }
     
@@ -1787,6 +1842,363 @@ public object FfiConverterTypeCore: FfiConverter<Core, Long> {
     override fun allocationSize(value: Core) = 8UL
 
     override fun write(value: Core, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+public interface LinkInterface {
+    
+    /**
+     * Next packet to send, or `None` for now. Ask again after sending one, after
+     * [`Self::receive`], after queueing a message, and every so often for retries.
+     */
+    fun `nextPacket`(`now`: kotlin.Long): kotlin.ByteArray?
+    
+    /**
+     * Feeds one received packet. After an error the link is dead; close the connection.
+     */
+    fun `receive`(`packet`: kotlin.ByteArray, `now`: kotlin.Long): LinkUpdate
+    
+    /**
+     * Who this device would carry messages to right now, better than we could ourselves.
+     */
+    fun `relaysFor`(`now`: kotlin.Long): List<kotlin.String>
+    
+    /**
+     * With two connections to one device, only the faster one should carry messages.
+     */
+    fun `setCarriesMessages`(`on`: kotlin.Boolean)
+    
+    fun `setRssi`(`dbm`: kotlin.Short)
+    
+    companion object
+}
+
+open class Link: Disposable, AutoCloseable, LinkInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+    /**
+     * @suppress
+     */
+    @Volatile
+    public var reachabilityFenceWorkaround: Boolean = false
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_nexus_core_fn_free_link(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_nexus_core_fn_clone_link(handle, status).also {
+                // We want to ensure this object isn't finalized while `handle` is "in-flight" to the Rust side of things. 
+                // However, the `java_8_compatible` flag is set, so we can't use `reachabilityFence`.
+                // Mutate a volatile variable instead, which achieves the same thing at the cost of some performance
+                reachabilityFenceWorkaround = !reachabilityFenceWorkaround
+            }
+        }
+    }
+
+    
+    /**
+     * Next packet to send, or `None` for now. Ask again after sending one, after
+     * [`Self::receive`], after queueing a message, and every so often for retries.
+     */
+    @Throws(CoreException::class)override fun `nextPacket`(`now`: kotlin.Long): kotlin.ByteArray? {
+            return FfiConverterOptionalByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_link_next_packet(
+        it,
+        
+        FfiConverterLong.lower(`now`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Feeds one received packet. After an error the link is dead; close the connection.
+     */
+    @Throws(CoreException::class)override fun `receive`(`packet`: kotlin.ByteArray, `now`: kotlin.Long): LinkUpdate {
+            return FfiConverterTypeLinkUpdate.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_link_receive(
+        it,
+        
+        FfiConverterByteArray.lower(`packet`),
+        FfiConverterLong.lower(`now`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Who this device would carry messages to right now, better than we could ourselves.
+     */override fun `relaysFor`(`now`: kotlin.Long): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_link_relays_for(
+        it,
+        
+        FfiConverterLong.lower(`now`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * With two connections to one device, only the faster one should carry messages.
+     */override fun `setCarriesMessages`(`on`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_link_set_carries_messages(
+        it,
+        
+        FfiConverterBoolean.lower(`on`),_status)
+}
+    }
+    
+    
+
+    override fun `setRssi`(`dbm`: kotlin.Short)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_link_set_rssi(
+        it,
+        
+        FfiConverterShort.lower(`dbm`),_status)
+}
+    }
+    
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLink: FfiConverter<Link, Long> {
+    override fun lower(value: Link): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): Link {
+        return Link(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): Link {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: Link) = 8UL
+
+    override fun write(value: Link, buf: ByteBuffer) {
         buf.putLong(lower(value))
     }
 }
@@ -2034,6 +2446,50 @@ public object FfiConverterTypeGatewayRecord: FfiConverterRustBuffer<GatewayRecor
 
 
 
+data class LinkUpdate (
+    /**
+     * Proven identity of the other side, once the handshake is done.
+     */
+    val `peerId`: kotlin.String?
+    , 
+    /**
+     * Chats, queues or routes changed.
+     */
+    val `changed`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLinkUpdate: FfiConverterRustBuffer<LinkUpdate> {
+    override fun read(buf: ByteBuffer): LinkUpdate {
+        return LinkUpdate(
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LinkUpdate) = (
+            FfiConverterOptionalString.allocationSize(value.`peerId`) +
+            FfiConverterBoolean.allocationSize(value.`changed`)
+    )
+
+    override fun write(value: LinkUpdate, buf: ByteBuffer) {
+            FfiConverterOptionalString.write(value.`peerId`, buf)
+            FfiConverterBoolean.write(value.`changed`, buf)
+    }
+}
+
+
+
 data class MessageRecord (
     val `id`: kotlin.String
     , 
@@ -2087,66 +2543,17 @@ public object FfiConverterTypeMessageRecord: FfiConverterRustBuffer<MessageRecor
 
 
 
-/**
- * One queued item for a transport to deliver.
- */
-data class OutgoingRecord (
-    val `outboxId`: kotlin.Long
-    , 
-    val `kind`: LkqKind
-    , 
-    /**
-     * `None` = broadcast.
-     */
-    val `destPeerId`: kotlin.String?
-    , 
-    val `payload`: kotlin.ByteArray
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeOutgoingRecord: FfiConverterRustBuffer<OutgoingRecord> {
-    override fun read(buf: ByteBuffer): OutgoingRecord {
-        return OutgoingRecord(
-            FfiConverterLong.read(buf),
-            FfiConverterTypeLkqKind.read(buf),
-            FfiConverterOptionalString.read(buf),
-            FfiConverterByteArray.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: OutgoingRecord) = (
-            FfiConverterLong.allocationSize(value.`outboxId`) +
-            FfiConverterTypeLkqKind.allocationSize(value.`kind`) +
-            FfiConverterOptionalString.allocationSize(value.`destPeerId`) +
-            FfiConverterByteArray.allocationSize(value.`payload`)
-    )
-
-    override fun write(value: OutgoingRecord, buf: ByteBuffer) {
-            FfiConverterLong.write(value.`outboxId`, buf)
-            FfiConverterTypeLkqKind.write(value.`kind`, buf)
-            FfiConverterOptionalString.write(value.`destPeerId`, buf)
-            FfiConverterByteArray.write(value.`payload`, buf)
-    }
-}
-
-
-
 data class PeerRecord (
     val `id`: kotlin.String
     , 
     val `name`: kotlin.String
     , 
     val `trusted`: kotlin.Boolean
+    , 
+    /**
+     * Chance from 0 to 1 that a message handed to the mesh gets there.
+     */
+    val `predictability`: kotlin.Double
     
 ){
     
@@ -2166,19 +2573,22 @@ public object FfiConverterTypePeerRecord: FfiConverterRustBuffer<PeerRecord> {
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterDouble.read(buf),
         )
     }
 
     override fun allocationSize(value: PeerRecord) = (
             FfiConverterString.allocationSize(value.`id`) +
             FfiConverterString.allocationSize(value.`name`) +
-            FfiConverterBoolean.allocationSize(value.`trusted`)
+            FfiConverterBoolean.allocationSize(value.`trusted`) +
+            FfiConverterDouble.allocationSize(value.`predictability`)
     )
 
     override fun write(value: PeerRecord, buf: ByteBuffer) {
             FfiConverterString.write(value.`id`, buf)
             FfiConverterString.write(value.`name`, buf)
             FfiConverterBoolean.write(value.`trusted`, buf)
+            FfiConverterDouble.write(value.`predictability`, buf)
     }
 }
 
@@ -2186,6 +2596,11 @@ public object FfiConverterTypePeerRecord: FfiConverterRustBuffer<PeerRecord> {
 
 data class SharedCounts (
     val `queuedMessages`: kotlin.UInt
+    , 
+    /**
+     * Messages carried for other people.
+     */
+    val `relaying`: kotlin.UInt
     , 
     val `queuedIntel`: kotlin.UInt
     , 
@@ -2212,11 +2627,13 @@ public object FfiConverterTypeSharedCounts: FfiConverterRustBuffer<SharedCounts>
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
         )
     }
 
     override fun allocationSize(value: SharedCounts) = (
             FfiConverterUInt.allocationSize(value.`queuedMessages`) +
+            FfiConverterUInt.allocationSize(value.`relaying`) +
             FfiConverterUInt.allocationSize(value.`queuedIntel`) +
             FfiConverterUInt.allocationSize(value.`quarantinePending`) +
             FfiConverterUInt.allocationSize(value.`communityDocs`)
@@ -2224,6 +2641,7 @@ public object FfiConverterTypeSharedCounts: FfiConverterRustBuffer<SharedCounts>
 
     override fun write(value: SharedCounts, buf: ByteBuffer) {
             FfiConverterUInt.write(value.`queuedMessages`, buf)
+            FfiConverterUInt.write(value.`relaying`, buf)
             FfiConverterUInt.write(value.`queuedIntel`, buf)
             FfiConverterUInt.write(value.`quarantinePending`, buf)
             FfiConverterUInt.write(value.`communityDocs`, buf)
@@ -2301,6 +2719,10 @@ sealed class CoreException(message: String): kotlin.Exception(message) {
         
         class InvalidEnvelope(message: String) : CoreException(message)
         
+        class Protocol(message: String) : CoreException(message)
+        
+        class Stalled(message: String) : CoreException(message)
+        
         class Storage(message: String) : CoreException(message)
         
         class Crypto(message: String) : CoreException(message)
@@ -2326,8 +2748,10 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
             6 -> CoreException.UnknownChat(FfiConverterString.read(buf))
             7 -> CoreException.UnknownSender(FfiConverterString.read(buf))
             8 -> CoreException.InvalidEnvelope(FfiConverterString.read(buf))
-            9 -> CoreException.Storage(FfiConverterString.read(buf))
-            10 -> CoreException.Crypto(FfiConverterString.read(buf))
+            9 -> CoreException.Protocol(FfiConverterString.read(buf))
+            10 -> CoreException.Stalled(FfiConverterString.read(buf))
+            11 -> CoreException.Storage(FfiConverterString.read(buf))
+            12 -> CoreException.Crypto(FfiConverterString.read(buf))
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
         
@@ -2371,12 +2795,20 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
                 buf.putInt(8)
                 Unit
             }
-            is CoreException.Storage -> {
+            is CoreException.Protocol -> {
                 buf.putInt(9)
                 Unit
             }
-            is CoreException.Crypto -> {
+            is CoreException.Stalled -> {
                 buf.putInt(10)
+                Unit
+            }
+            is CoreException.Storage -> {
+                buf.putInt(11)
+                Unit
+            }
+            is CoreException.Crypto -> {
+                buf.putInt(12)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -2578,28 +3010,56 @@ public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?>
 /**
  * @suppress
  */
-public object FfiConverterOptionalTypeOutgoingRecord: FfiConverterRustBuffer<OutgoingRecord?> {
-    override fun read(buf: ByteBuffer): OutgoingRecord? {
+public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteArray?> {
+    override fun read(buf: ByteBuffer): kotlin.ByteArray? {
         if (buf.get().toInt() == 0) {
             return null
         }
-        return FfiConverterTypeOutgoingRecord.read(buf)
+        return FfiConverterByteArray.read(buf)
     }
 
-    override fun allocationSize(value: OutgoingRecord?): ULong {
+    override fun allocationSize(value: kotlin.ByteArray?): ULong {
         if (value == null) {
             return 1UL
         } else {
-            return 1UL + FfiConverterTypeOutgoingRecord.allocationSize(value)
+            return 1UL + FfiConverterByteArray.allocationSize(value)
         }
     }
 
-    override fun write(value: OutgoingRecord?, buf: ByteBuffer) {
+    override fun write(value: kotlin.ByteArray?, buf: ByteBuffer) {
         if (value == null) {
             buf.put(0)
         } else {
             buf.put(1)
-            FfiConverterTypeOutgoingRecord.write(value, buf)
+            FfiConverterByteArray.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.String>> {
+    override fun read(buf: ByteBuffer): List<kotlin.String> {
+        val len = buf.getInt()
+        return List<kotlin.String>(len) {
+            FfiConverterString.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.String>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterString.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.String>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterString.write(it, buf)
         }
     }
 }

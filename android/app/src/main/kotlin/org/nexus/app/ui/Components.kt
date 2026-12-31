@@ -21,6 +21,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -69,9 +70,9 @@ fun Pill(text: String, @DrawableRes icon: Int? = null, warn: Boolean = false) {
 }
 
 @Composable
-fun RoutePill(route: Route, hops: Int) = when (route) {
+fun RoutePill(route: Route) = when (route) {
     Route.Direct -> Pill("Direct", R.drawable.ic_sent)
-    Route.Relayed -> Pill("Relayed, $hops hops", R.drawable.ic_mesh)
+    Route.Relayed -> Pill("Relayed", R.drawable.ic_mesh)
     Route.Queued -> Pill("Queued offline", R.drawable.ic_queued, warn = true)
 }
 
@@ -96,11 +97,17 @@ fun DeviceBadge(device: Device) =
 @Composable
 fun ConservationBanner(device: Device, modifier: Modifier = Modifier) {
     val reason = if (device.readings.throttled) "phone is hot" else "${device.readings.batteryPct}% battery"
-    Notice("Conservation mode, $reason", "Messages still send. Community AI and background sync are paused.", modifier)
+    Notice("Conservation mode, $reason", "Messages still send, but finding devices takes longer. Wi-Fi links and Community AI are paused.", modifier)
 }
 
 @Composable
-fun Notice(title: String, text: String, modifier: Modifier = Modifier) {
+fun Notice(
+    title: String,
+    text: String,
+    modifier: Modifier = Modifier,
+    @DrawableRes icon: Int = R.drawable.ic_battery,
+    action: (@Composable () -> Unit)? = null,
+) {
     Row(
         modifier
             .fillMaxWidth()
@@ -108,12 +115,29 @@ fun Notice(title: String, text: String, modifier: Modifier = Modifier) {
             .padding(16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Glyph(R.drawable.ic_battery, null, tint = palette.warn)
+        Glyph(icon, null, tint = palette.warn)
         Column {
             Text(title, style = MaterialTheme.typography.titleSmall, color = palette.warn)
             Text(text, style = MaterialTheme.typography.bodyMedium, color = palette.warn)
+            action?.invoke()
         }
     }
+}
+
+enum class MeshSwitch { Off, On, Denied }
+
+@Composable
+fun MeshOffNotice(state: MeshSwitch, onTurnOn: () -> Unit, modifier: Modifier = Modifier) = when (state) {
+    MeshSwitch.On -> Unit
+    MeshSwitch.Off -> Notice("Mesh is off", "Messages wait on this phone.", modifier, R.drawable.ic_mesh) {
+        TextButton(onTurnOn) { Text("Turn on") }
+    }
+    MeshSwitch.Denied -> Notice(
+        "Nexus may not find nearby devices",
+        "Allow it for Nexus in the phone's settings, under app permissions.",
+        modifier,
+        R.drawable.ic_mesh,
+    ) { TextButton(onTurnOn) { Text("Try again") } }
 }
 
 @Composable

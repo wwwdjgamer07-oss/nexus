@@ -54,7 +54,7 @@ private enum class Tab(val label: String, @DrawableRes val icon: Int) {
 
 /** Four tabs plus one conversation on top, so a navigation library is not needed yet. */
 @Composable
-fun NexusApp(core: CoreRepository, deviceVm: DeviceViewModel, theme: NexusTheme, onTheme: (NexusTheme) -> Unit) {
+fun NexusApp(core: CoreRepository, deviceVm: DeviceViewModel, mesh: MeshSwitch, onMesh: (Boolean) -> Unit, theme: NexusTheme, onTheme: (NexusTheme) -> Unit) {
     val chatsVm = viewModel { ChatsViewModel(core) }
     val device by deviceVm.device.collectAsStateWithLifecycle()
     val chats by chatsVm.chats.collectAsStateWithLifecycle()
@@ -90,7 +90,7 @@ fun NexusApp(core: CoreRepository, deviceVm: DeviceViewModel, theme: NexusTheme,
                 onSend = { chatsVm.send(chat.id, it) },
             )
         } else {
-            device?.let { Tabs(core, tab, { tab = it }, chats.count { c -> c.unread > 0 }, it, deviceVm, chatsVm, theme, onTheme) { c -> openChat = c } }
+            device?.let { Tabs(core, mesh, onMesh, tab, { tab = it }, chats.count { c -> c.unread > 0 }, it, deviceVm, chatsVm, theme, onTheme) { c -> openChat = c } }
         }
     }
 }
@@ -98,6 +98,8 @@ fun NexusApp(core: CoreRepository, deviceVm: DeviceViewModel, theme: NexusTheme,
 @Composable
 private fun Tabs(
     core: CoreRepository,
+    mesh: MeshSwitch,
+    onMesh: (Boolean) -> Unit,
     tab: Tab,
     onTab: (Tab) -> Unit,
     unreadChats: Int,
@@ -131,8 +133,8 @@ private fun Tabs(
     ) { inner ->
         Box(Modifier.padding(inner).consumeWindowInsets(inner).imePadding()) {
             when (tab) {
-                Tab.Chats -> ChatsScreen(chatsVm, device, onOpenChat)
-                Tab.Mesh -> MeshScreen(viewModel { MeshViewModel(core) }, device)
+                Tab.Chats -> ChatsScreen(chatsVm, device, mesh, onMesh, onOpenChat)
+                Tab.Mesh -> MeshScreen(viewModel { MeshViewModel(core) }, device, mesh, onMesh)
                 Tab.Ai -> CommunityAiScreen(viewModel { CommunityAiViewModel(core) }, device)
                 Tab.Settings -> SettingsScreen(deviceVm, device, theme, onTheme)
             }

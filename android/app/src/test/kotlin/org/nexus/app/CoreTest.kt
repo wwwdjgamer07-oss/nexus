@@ -1,10 +1,18 @@
 package org.nexus.app
 
+import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -18,8 +26,10 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.nexus.app.core.Chat
 import org.nexus.app.core.DeviceReadings
+import org.nexus.app.core.MeshState
 import org.nexus.app.core.Message
 import org.nexus.app.core.NexusCoreRepository
+import org.nexus.app.core.Radio
 import org.nexus.app.core.Route
 import org.nexus.app.core.ffi.Core
 import org.nexus.app.core.ffi.CoreException
@@ -27,7 +37,9 @@ import org.nexus.app.core.ffi.Delivery
 import org.nexus.app.core.ffi.DeviceTier
 import org.nexus.app.core.ffi.PowerMode
 import org.nexus.app.core.searchChats
-import java.io.File
+import org.nexus.app.mesh.Mesh
+import org.nexus.app.mesh.Pipe
+import org.nexus.app.mesh.SocketPipe
 
 /** Runs the Kotlin repository against the real Rust core, built for this computer. */
 class CoreTest {
@@ -41,49 +53,132 @@ class CoreTest {
     fun stop() = scope.cancel()
 
     private class Phone(val repo: NexusCoreRepository, val readings: MutableStateFlow<DeviceReadings>) {
-        /** Direct access, standing in for the radios. */
-        lateinit var core: Core
+        val mesh = Mesh(repo)
+    }
+
+    /** Stands in for a radio. Packets are small, like Bluetooth's. */
+    private class TestPipe(
+        override val radio: Radio,
+        override val initiator: Boolean,
+        override val packets: Channel<ByteArray>,
+        private val out: Channel<ByteArray>,
+    ) : Pipe {
+        override val maxPacket = 100
+        override val rssi = MutableStateFlow<Int?>(-60)
+        override suspend fun send(packet: ByteArray) {
+            check(packet.size <= maxPacket)
+            out.send(packet)
+        }
+        override fun close() {
+            packets.close()
+            out.close()
+        }
     }
 
     private suspend fun start(dir: File = temp.newFolder()): Phone {
         val readings = MutableStateFlow(phone)
-        lateinit var core: Core
-        val repo = NexusCoreRepository(scope, readings, now = { 1_000 }) { profile ->
-            Core.open(dir.path, ByteArray(32) { 7 }, profile, 1_000).also { core = it }
-        }
+        val repo = NexusCoreRepository(scope, readings) { profile -> Core.open(dir.path, ByteArray(32) { 7 }, profile, 0) }
         withTimeout(10_000) { repo.device.first { it != null } }
-        return Phone(repo, readings).also { it.core = core }
+        return Phone(repo, readings)
+    }
+
+    /** Returns the pipe of [a]; closing it breaks the connection. */
+    private fun connect(a: Phone, b: Phone, radio: Radio = Radio.Ble): Pipe {
+        val (toA, toB) = Channel<ByteArray>(8) to Channel<ByteArray>(8)
+        val pipe = TestPipe(radio, true, toA, toB)
+        scope.launch { a.mesh.serve(pipe) }
+        scope.launch { b.mesh.serve(TestPipe(radio, false, toB, toA)) }
+        return pipe
+    }
+
+    private suspend fun befriend(a: Phone, b: Phone): String {
+        b.repo.addContact(a.repo.contactCode(), "Alice")
+        a.repo.addContact(b.repo.contactCode(), "Bob")
+        return a.repo.chats.value.single().id
+    }
+
+    private suspend fun <T> StateFlow<T>.until(check: (T) -> Boolean) = withTimeout(10_000) { first(check) }
+
+    @Test
+    fun messagesTravelOverALinkAndShowUpOnBothSides() = runBlocking {
+        val (alice, bob) = start() to start()
+        val chat = befriend(alice, bob)
+        alice.repo.send(chat, "नमस्ते 👋")
+        assertEquals(Delivery.QUEUED, alice.repo.chats.value.single().messages.single().delivery)
+        assertEquals(1, alice.repo.mesh.value!!.queuedMessages)
+
+        val pipe = connect(alice, bob)
+        alice.repo.chats.until { it.single().route == Route.Direct && it.single().messages.single().delivery == Delivery.DELIVERED }
+        val received = bob.repo.chats.until { it.single().unread == 1 }.single()
+        assertEquals("नमस्ते 👋", received.messages.single().text)
+        bob.repo.markRead(received.id)
+        assertEquals(0, bob.repo.chats.value.single().unread)
+
+        // Sent while connected: goes out at once.
+        bob.repo.send(received.id, "hello")
+        alice.repo.chats.until { it.single().messages.size == 2 }
+        assertEquals(-60, alice.repo.mesh.value!!.contacts.single().link!!.rssiDbm)
+
+        pipe.close()
+        alice.repo.chats.until { it.single().route == Route.Queued }
+        bob.repo.mesh.until { it!!.contacts.single().link == null }
+        Unit
     }
 
     @Test
-    fun messageGoesFromOnePhoneToTheOther() = runBlocking {
+    fun strangerRelaysBetweenTwoPhonesThatNeverMeet() = runBlocking {
+        val (alice, relay, bob) = listOf(start(), start(), start())
+        val chat = befriend(alice, bob)
+        connect(relay, bob)
+        relay.repo.mesh.until { it!!.strangers.size == 1 }
+        // The relay has to know Bob before it says hello to Alice.
+        delay(500)
+        connect(alice, relay)
+        alice.repo.chats.until { it.single().route == Route.Relayed }
+        alice.repo.send(chat, "over the hill")
+        val received = bob.repo.chats.until { it.single().messages.isNotEmpty() }.single()
+        assertEquals("over the hill", received.messages.single().text)
+        alice.repo.chats.until { it.single().messages.single().delivery == Delivery.SENT }
+        relay.repo.mesh.until { it!!.relaying == 0 }
+        assertTrue(relay.repo.chats.value.isEmpty())
+    }
+
+    @Test
+    fun wifiTakesOverFromBluetoothAndBack() = runBlocking {
         val (alice, bob) = start() to start()
-        alice.repo.addContact(bob.repo.contactCode(), "Bob")
-        bob.repo.addContact(alice.repo.contactCode(), "Alice")
-        val chat = alice.repo.chats.value.single()
-        assertEquals("Bob" to Route.Queued, chat.name to chat.route)
+        val chat = befriend(alice, bob)
+        fun MeshState?.radio() = this!!.contacts.single().link?.radio
+        connect(alice, bob, Radio.Ble)
+        alice.repo.mesh.until { it.radio() == Radio.Ble }
+        val wifi = connect(alice, bob, Radio.WifiDirect)
+        val both = alice.repo.mesh.until { it.radio() == Radio.WifiDirect }
+        assertEquals("one person, not two", 0, both!!.strangers.size)
+        // A second link over the same radio is refused.
+        connect(alice, bob, Radio.WifiDirect)
+        delay(500)
+        assertEquals(1, alice.mesh.linkCount(Radio.WifiDirect))
 
-        alice.repo.send(chat.id, "नमस्ते 👋")
-        assertEquals(Delivery.QUEUED, alice.repo.chats.value.single().messages.single().delivery)
-        assertEquals(1, alice.repo.mesh.value!!.queuedMessages)
-        assertEquals("Bob", alice.repo.mesh.value!!.contacts.single().name)
+        wifi.close()
+        alice.repo.mesh.until { it.radio() == Radio.Ble }
+        alice.repo.send(chat, "still here")
+        bob.repo.chats.until { it.single().messages.size == 1 }
+        Unit
+    }
 
-        val out = alice.core.nextOutgoing(1_000)!!
-        assertFalse(String(out.payload).contains("नमस्ते"))
-        assertTrue(bob.core.receiveEnvelope(out.payload, 1_000))
-        assertFalse("a repeat is ignored", bob.core.receiveEnvelope(out.payload, 1_000))
-        alice.core.acknowledge(out.outboxId, true)
-
-        // Any new reading reloads both sides.
-        alice.readings.value = phone.copy(batteryPct = 79)
-        bob.readings.value = phone.copy(batteryPct = 79)
-        withTimeout(10_000) {
-            alice.repo.chats.first { it.single().messages.single().delivery == Delivery.DELIVERED }
-            val received = bob.repo.chats.first { it.single().unread == 1 }.single()
-            assertEquals("नमस्ते 👋", received.messages.single().text)
-            bob.repo.markRead(received.id)
-        }
-        assertEquals(0, bob.repo.chats.value.single().unread)
+    @Test
+    fun socketsCarryALink() = runBlocking {
+        val (alice, bob) = start() to start()
+        val chat = befriend(alice, bob)
+        val server = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+        val socket = Socket(server.inetAddress, server.localPort)
+        scope.launch { alice.mesh.serve(SocketPipe(socket, Radio.WifiAware, true)) }
+        scope.launch { bob.mesh.serve(SocketPipe(server.accept(), Radio.WifiAware, false)) }
+        val long = "x".repeat(60_000)
+        alice.repo.send(chat, long)
+        assertEquals(long, bob.repo.chats.until { it.single().messages.isNotEmpty() }.single().messages.single().text)
+        socket.close()
+        bob.repo.mesh.until { it!!.contacts.single().link == null }
+        Unit
     }
 
     @Test
@@ -143,7 +238,7 @@ class CoreTest {
     @Test
     fun searchCoversNamesAndMessagesNewestFirst() {
         fun chat(id: String, text: String, at: Long) =
-            Chat(id, id, Route.Direct, 1, 0, listOf(Message("$id-1", false, text, at)))
+            Chat(id, id, Route.Direct, 0, listOf(Message("$id-1", false, text, at)))
         val chats = listOf(chat("ravi", "Signal is weak", 1), chat("meera", "The clinic opens at nine", 2))
         assertEquals(listOf("ravi"), searchChats(chats, " RAVI ").map { it.id })
         assertEquals(listOf("meera"), searchChats(chats, "clinic").map { it.id })

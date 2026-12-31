@@ -22,6 +22,7 @@ const PRIVATE_MIGRATIONS: &[&str] = &[
 const SHARED_MIGRATIONS: &[&str] = &[
     include_str!("migrations/shared_001.sql"),
     include_str!("migrations/shared_002.sql"),
+    include_str!("migrations/shared_003.sql"),
 ];
 
 pub type Id = [u8; 16];
@@ -561,13 +562,12 @@ impl PrivateDb {
         Ok(())
     }
 
-    /// Updates the message that `outbox_id` carried, if there is one.
-    pub fn set_delivery_by_outbox(&self, outbox_id: i64, delivery: Delivery) -> Result<()> {
-        self.conn.execute(
+    /// Updates the message that `outbox_id` carried. False if it was not one of ours.
+    pub fn set_delivery_by_outbox(&self, outbox_id: i64, delivery: Delivery) -> Result<bool> {
+        Ok(self.conn.execute(
             "UPDATE messages SET delivery = ?2 WHERE outbox_id = ?1 AND delivery IN ('queued', 'sent')",
             params![outbox_id, delivery],
-        )?;
-        Ok(())
+        )? > 0)
     }
 
     pub fn conversations(&self) -> Result<Vec<Conversation>> {
@@ -669,6 +669,8 @@ pub struct SharedDb {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct SharedCounts {
     pub queued_messages: u32,
+    /// Messages carried for other people.
+    pub relaying: u32,
     pub queued_intel: u32,
     pub quarantine_pending: u32,
     pub community_docs: u32,
@@ -688,6 +690,16 @@ text_enum!(LkqKind {
     IntelDoc => "intel_doc",
     EmbeddingSync => "embedding_sync",
 });
+
+/// A queued message that could go to a connected peer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Candidate {
+    pub id: i64,
+    pub dest_id: PeerId,
+    pub payload_bytes: u64,
+    /// False while the item waits for its next retry.
+    pub due: bool,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LkqItem {
@@ -863,7 +875,97 @@ impl SharedDb {
             envelope.as_bytes(),
             now,
             ttl_ms,
+            false,
         )
+    }
+
+    /// Space for other people's messages: half the outbox, so ours always fit.
+    pub fn relay_pool_bytes(&self) -> u64 {
+        self.profile.limits().max_lkq_bytes / 2
+    }
+
+    /// User Plane. Takes a message for somebody else. When the pool is full the oldest ones make
+    /// room, so a flood cannot block relaying for good. Known items are not stored twice.
+    pub fn enqueue_relayed(
+        &self,
+        dest_id: &PeerId,
+        envelope: &Envelope,
+        priority: u8,
+        now: i64,
+        ttl_ms: u32,
+    ) -> Result<()> {
+        let payload = envelope.as_bytes();
+        let known: bool = self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM lkq_outbox WHERE dest_id = ?1 AND payload = ?2)",
+            params![dest_id, payload],
+            |r| r.get(0),
+        )?;
+        if known {
+            return Ok(());
+        }
+        let used: i64 = self.conn.query_row(
+            "SELECT COALESCE(SUM(size_bytes), 0) FROM lkq_outbox WHERE relayed = 1",
+            [],
+            |r| r.get(0),
+        )?;
+        let mut to_free = used + payload.len() as i64 + 256 - self.relay_pool_bytes() as i64;
+        while to_free > 0 {
+            let oldest: Option<i64> = self
+                .conn
+                .query_row(
+                    "DELETE FROM lkq_outbox WHERE id =
+                         (SELECT id FROM lkq_outbox WHERE relayed = 1 ORDER BY id LIMIT 1)
+                     RETURNING size_bytes",
+                    [],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(freed) = oldest else {
+                return Err(DbError::CapExceeded {
+                    store: "lkq_outbox",
+                    cap_bytes: self.relay_pool_bytes(),
+                });
+            };
+            to_free -= freed;
+        }
+        let kind = LkqKind::UserMessage;
+        self.enqueue(kind, Some(dest_id), priority, payload, now, ttl_ms, true)?;
+        Ok(())
+    }
+
+    /// Queued messages that could go to `peer`, those addressed to it first. Items for others are
+    /// listed only when due; the caller decides which are worth handing over.
+    // shortcut: walks the whole queue, filter by reachable destinations if it holds many thousands
+    pub fn candidates(&self, peer: &PeerId, max_bytes: u64, now: i64) -> Result<Vec<Candidate>> {
+        Ok(self
+            .conn
+            .prepare(
+                "SELECT id, dest_id, length(payload), next_attempt_at <= ?2 FROM lkq_outbox
+                 WHERE kind = 'user_message' AND expires_at > ?2 AND length(payload) <= ?3
+                     AND (next_attempt_at <= ?2 OR dest_id = ?1)
+                 ORDER BY dest_id = ?1 DESC, priority DESC, id",
+            )?
+            .query_map(params![peer, now, max_bytes as i64], |r| {
+                Ok(Candidate {
+                    id: r.get(0)?,
+                    dest_id: r.get(1)?,
+                    payload_bytes: r.get::<_, i64>(2)? as u64,
+                    due: r.get(3)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn lkq_item(&self, id: i64) -> Result<Option<LkqItem>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, kind, dest_id, priority, payload, created_at, expires_at, retry_count
+                 FROM lkq_outbox WHERE id = ?1",
+                [id],
+                lkq_item,
+            )
+            .optional()?)
     }
 
     /// Intelligence Plane. User messages are refused; see [`Self::enqueue_message`].
@@ -880,11 +982,12 @@ impl SharedDb {
             return Err(DbError::UnsealedMessage);
         }
         require_intelligence(&self.profile)?;
-        self.enqueue(kind, dest_id, priority, payload, now, ttl_ms)
+        self.enqueue(kind, dest_id, priority, payload, now, ttl_ms, false)
     }
 
     /// Drops expired items, then queues this one if it fits. A user message may evict
-    /// Intelligence Plane items, lowest priority first, so they never block it.
+    /// Intelligence Plane items, lowest priority first, and then other people's messages.
+    #[allow(clippy::too_many_arguments)]
     fn enqueue(
         &self,
         kind: LkqKind,
@@ -893,6 +996,7 @@ impl SharedDb {
         payload: &[u8],
         now: i64,
         ttl_ms: u32,
+        relayed: bool,
     ) -> Result<i64> {
         let cap_bytes = self.profile.limits().max_lkq_bytes;
         // Any early return rolls back, so a message that cannot fit evicts nothing.
@@ -900,10 +1004,11 @@ impl SharedDb {
         self.prune_lkq(now)?;
         let insert = || {
             tx.execute(
-                "INSERT INTO lkq_outbox (kind, dest_id, priority, payload, created_at, expires_at)
-                 SELECT ?1, ?2, ?3, ?4, ?5, ?5 + ?6
+                "INSERT INTO lkq_outbox
+                     (kind, dest_id, priority, payload, created_at, expires_at, relayed)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?5 + ?6, ?8
                  WHERE (SELECT bytes FROM storage_usage WHERE store = 'lkq_outbox') + length(?4) + 256 <= ?7",
-                params![kind, dest_id, priority, payload, now, ttl_ms, cap_bytes as i64],
+                params![kind, dest_id, priority, payload, now, ttl_ms, cap_bytes as i64, relayed],
             )
         };
         let mut inserted = insert()?;
@@ -912,8 +1017,9 @@ impl SharedDb {
             let mut to_free = used + payload.len() as i64 + 256 - cap_bytes as i64;
             let mut victims = Vec::new();
             let mut lowest = tx.prepare(
-                "SELECT id, size_bytes FROM lkq_outbox WHERE kind <> 'user_message'
-                 ORDER BY priority, id DESC",
+                "SELECT id, size_bytes FROM lkq_outbox
+                 WHERE kind <> 'user_message' OR relayed = 1
+                 ORDER BY relayed, priority, id DESC",
             )?;
             let mut rows = lowest.query([])?;
             while to_free > 0
@@ -954,7 +1060,8 @@ impl SharedDb {
     pub fn counts(&self, now: i64) -> Result<SharedCounts> {
         Ok(self.conn.query_row(
             "SELECT
-                 (SELECT COUNT(*) FROM lkq_outbox WHERE kind = 'user_message' AND expires_at > ?1),
+                 (SELECT COUNT(*) FROM lkq_outbox WHERE kind = 'user_message' AND relayed = 0 AND expires_at > ?1),
+                 (SELECT COUNT(*) FROM lkq_outbox WHERE relayed = 1 AND expires_at > ?1),
                  (SELECT COUNT(*) FROM lkq_outbox WHERE kind <> 'user_message' AND expires_at > ?1),
                  (SELECT COUNT(*) FROM quarantine_inbox WHERE status = 'pending'),
                  (SELECT COUNT(*) FROM community_docs)",
@@ -962,9 +1069,10 @@ impl SharedDb {
             |r| {
                 Ok(SharedCounts {
                     queued_messages: r.get(0)?,
-                    queued_intel: r.get(1)?,
-                    quarantine_pending: r.get(2)?,
-                    community_docs: r.get(3)?,
+                    relaying: r.get(1)?,
+                    queued_intel: r.get(2)?,
+                    quarantine_pending: r.get(3)?,
+                    community_docs: r.get(4)?,
                 })
             },
         )?)

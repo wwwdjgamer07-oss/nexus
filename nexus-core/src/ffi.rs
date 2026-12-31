@@ -1,22 +1,26 @@
 //! The Kotlin boundary. IDs cross as hex, private keys never do: the only secret passed in is
 //! the 32-byte storage key, and nothing secret is ever returned.
 
+mod link;
+
 use std::path::Path;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use zeroize::Zeroizing;
 
-use crate::crypto::{
-    CryptoError, Envelope, Identity, MAX_MESSAGE, PROOF, PeerId, verify_key_proof,
-};
-use crate::db::{DbError, Delivery, Id, LkqKind, Message, Peer, PrivateDb, SharedCounts, SharedDb};
+use crate::crypto::{CryptoError, Envelope, Identity, PROOF, PeerId, verify_key_proof};
+use crate::db::{DbError, Delivery, Id, Message, Peer, PrivateDb, SharedCounts, SharedDb};
 use crate::device::{DeviceLimits, DeviceProfile, PowerMode};
+use crate::routing::RoutingTable;
+use link::Link;
 
 const MESSAGE_TTL_MS: u32 = 7 * 24 * 60 * 60 * 1_000;
 const MESSAGE_PRIORITY: u8 = 100;
 /// Envelope content: message ID, sent time, text. The ID lets the recipient drop repeats.
 const HEADER: usize = 16 + 8;
-const MAX_TEXT: usize = MAX_MESSAGE - HEADER;
+/// With its envelope this still fits one Noise message; checked in `link.rs`.
+const MAX_TEXT: usize = 65_000;
 const MAX_NAME_CHARS: usize = 64;
 // shortcut: chats() returns this many messages each, add paging before histories get longer
 const MESSAGES_PER_CHAT: u32 = 200;
@@ -41,6 +45,10 @@ pub enum CoreError {
     UnknownSender,
     #[error("the envelope cannot be opened")]
     InvalidEnvelope,
+    #[error("the other device broke the protocol")]
+    Protocol,
+    #[error("the other device stopped answering")]
+    Stalled,
     #[error("storage error: {0}")]
     Storage(DbError),
     #[error("crypto error: {0}")]
@@ -83,6 +91,8 @@ pub struct PeerRecord {
     pub id: String,
     pub name: String,
     pub trusted: bool,
+    /// Chance from 0 to 1 that a message handed to the mesh gets there.
+    pub predictability: f64,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -102,16 +112,6 @@ pub struct StatusRecord {
     pub peers: Vec<PeerRecord>,
     /// Best first.
     pub gateways: Vec<GatewayRecord>,
-}
-
-/// One queued item for a transport to deliver.
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct OutgoingRecord {
-    pub outbox_id: i64,
-    pub kind: LkqKind,
-    /// `None` = broadcast.
-    pub dest_peer_id: Option<String>,
-    pub payload: Vec<u8>,
 }
 
 #[uniffi::export]
@@ -144,12 +144,14 @@ pub fn device_limits(profile: DeviceProfile) -> DeviceLimits {
 }
 
 /// Both databases and this device's identity. Calls block, so keep them off the main thread.
-/// Where both locks are needed, `private` is always taken first.
+/// Locks are always taken in this order: a link's own state, `private`, `shared`, `routes`.
 #[derive(uniffi::Object)]
 pub struct Core {
     private: Mutex<PrivateDb>,
     shared: Mutex<SharedDb>,
+    routes: Mutex<RoutingTable>,
     identity: Identity,
+    battery_pct: AtomicU8,
 }
 
 /// A panic elsewhere must not lock the user out; SQLite has already rolled back.
@@ -183,6 +185,8 @@ impl Core {
         // Picks up messages saved just before a crash.
         flush(&private, &shared, &identity, now)?;
         Ok(Arc::new(Self {
+            routes: Mutex::new(RoutingTable::load(&private, identity.peer_id(), now)?),
+            battery_pct: AtomicU8::new(100),
             private: Mutex::new(private),
             shared: Mutex::new(shared),
             identity,
@@ -198,6 +202,17 @@ impl Core {
         private.save_device_config(&profile, now)?;
         // Larger limits may have made room for waiting messages.
         flush(&private, &shared, &self.identity, now)
+    }
+
+    /// Told to connected peers, so that they do not hand messages to a phone about to die.
+    pub fn set_battery(&self, battery_pct: u8) {
+        self.battery_pct.store(battery_pct, Ordering::Relaxed);
+    }
+
+    /// Starts a connection to a nearby device. `initiator` is the side that connected;
+    /// `max_packet` is the largest packet the radio can carry, at least 20 bytes.
+    pub fn open_link(self: Arc<Self>, initiator: bool, max_packet: u32) -> Result<Arc<Link>> {
+        Link::open(self, initiator, max_packet)
     }
 
     /// Public keys to give to a friend. Safe to share; it proves the keys belong together.
@@ -310,59 +325,11 @@ impl Core {
         flush(&private, &lock(&self.shared), &self.identity, now)
     }
 
-    /// Next item a transport should try. Follow with [`Self::acknowledge`].
-    pub fn next_outgoing(&self, now: i64) -> Result<Option<OutgoingRecord>> {
-        Ok(lock(&self.shared)
-            .next_lkq(now)?
-            .map(|item| OutgoingRecord {
-                outbox_id: item.id,
-                kind: item.kind,
-                dest_peer_id: item.dest_id.map(|d| to_hex(&d)),
-                payload: item.payload,
-            }))
-    }
-
-    /// `delivered`: the recipient has it. Otherwise a relay took it.
-    pub fn acknowledge(&self, outbox_id: i64, delivered: bool) -> Result<()> {
-        let delivery = if delivered {
-            Delivery::Delivered
-        } else {
-            Delivery::Sent
-        };
-        // Status first: after a crash in between, the item is sent twice rather than shown as lost.
-        lock(&self.private).set_delivery_by_outbox(outbox_id, delivery)?;
-        lock(&self.shared).ack_lkq(outbox_id)?;
-        Ok(())
-    }
-
-    /// Opens an envelope addressed to this device. False if the message was already known.
-    pub fn receive_envelope(&self, envelope: Vec<u8>, now: i64) -> Result<bool> {
-        let (sender, content) = Envelope::from_bytes(envelope)
-            .and_then(|e| self.identity.open_envelope(&e))
-            .map_err(|_| CoreError::InvalidEnvelope)?;
-        let (id, sent_at, body) = parse_content(&content).ok_or(CoreError::InvalidEnvelope)?;
-        let private = lock(&self.private);
-        let conversation_id = private
-            .conversation_with(&sender)?
-            .ok_or(CoreError::UnknownSender)?;
-        if private.message(&id)?.is_some() {
-            return Ok(false);
-        }
-        private.insert_message(&Message {
-            id,
-            conversation_id,
-            sender_id: Some(sender),
-            body,
-            // A clock running ahead must not pin a message to the bottom of the chat.
-            sent_at: sent_at.min(now),
-            delivery: Delivery::Delivered,
-        })?;
-        Ok(true)
-    }
-
     pub fn status(&self, now: i64) -> Result<StatusRecord> {
         let private = lock(&self.private);
         let shared = lock(&self.shared);
+        let mut routes = lock(&self.routes);
+        routes.age(now);
         let peers = private
             .peers()?
             .into_iter()
@@ -370,6 +337,7 @@ impl Core {
                 id: to_hex(&p.id),
                 name: p.display_name,
                 trusted: p.trusted,
+                predictability: routes.predictability(&p.id),
             })
             .collect();
         let mut gateways = Vec::new();
@@ -388,6 +356,35 @@ impl Core {
             peers,
             gateways,
         })
+    }
+}
+
+/// Not exported: only links call these.
+impl Core {
+    /// Opens an envelope addressed to this device and saves the message. Repeats are ignored.
+    fn receive_envelope(&self, envelope: &Envelope, now: i64) -> Result<()> {
+        let (sender, content) = self
+            .identity
+            .open_envelope(envelope)
+            .map_err(|_| CoreError::InvalidEnvelope)?;
+        let (id, sent_at, body) = parse_content(&content).ok_or(CoreError::InvalidEnvelope)?;
+        let private = lock(&self.private);
+        let conversation_id = private
+            .conversation_with(&sender)?
+            .ok_or(CoreError::UnknownSender)?;
+        if private.message(&id)?.is_some() {
+            return Ok(());
+        }
+        private.insert_message(&Message {
+            id,
+            conversation_id,
+            sender_id: Some(sender),
+            body,
+            // A clock running ahead must not pin a message to the bottom of the chat.
+            sent_at: sent_at.min(now),
+            delivery: Delivery::Delivered,
+        })?;
+        Ok(())
     }
 }
 
@@ -462,89 +459,33 @@ mod tests {
 
     const DAY: i64 = 24 * 60 * 60 * 1_000;
 
-    fn profile() -> DeviceProfile {
+    pub(super) fn profile() -> DeviceProfile {
         DeviceProfile::new(8_000, 100_000, 8, false, false, PowerMode::Balanced)
     }
 
-    fn dir(name: &str) -> String {
+    pub(super) fn dir(name: &str) -> String {
         let dir = std::env::temp_dir().join(format!("nexus-ffi-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.display().to_string()
     }
 
-    fn open(dir: &str) -> Arc<Core> {
+    pub(super) fn open(dir: &str) -> Arc<Core> {
         Core::open(dir.into(), vec![7; 32], profile(), 0).unwrap()
     }
 
-    fn only_message(core: &Core, now: i64) -> MessageRecord {
+    pub(super) fn only_message(core: &Core, now: i64) -> MessageRecord {
         let chats = core.chats(now).unwrap();
         assert_eq!((chats.len(), chats[0].messages.len()), (1, 1));
         chats[0].messages[0].clone()
     }
 
     #[test]
-    fn message_travels_between_two_devices() {
-        let (alice, bob) = (open(&dir("alice")), open(&dir("bob")));
-        let to_bob = alice
-            .add_contact(bob.contact_code(), " Bob ".into(), 0)
-            .unwrap();
-        bob.add_contact(alice.contact_code(), "Alice".into(), 0)
-            .unwrap();
-        assert_eq!(alice.chats(0).unwrap()[0].name, "Bob");
-        let known = alice.status(0).unwrap().peers;
-        assert_eq!(
-            (known.len(), known[0].name.as_str(), known[0].trusted),
-            (1, "Bob", true)
-        );
-
-        alice.send_message(to_bob, "नमस्ते 👋".into(), 1_000).unwrap();
-        assert_eq!(only_message(&alice, 1_000).delivery, Delivery::Queued);
-        assert_eq!(alice.status(1_000).unwrap().counts.queued_messages, 1);
-
-        let out = alice.next_outgoing(1_000).unwrap().unwrap();
-        assert_eq!(out.kind, LkqKind::UserMessage);
-        // Bob's clock is behind, so the time is held back to his.
-        assert!(bob.receive_envelope(out.payload.clone(), 900).unwrap());
-        assert!(
-            !bob.receive_envelope(out.payload.clone(), 900).unwrap(),
-            "repeat accepted"
-        );
-        let got = only_message(&bob, 900);
-        assert_eq!(
-            (got.text.as_str(), got.mine, got.sent_at),
-            ("नमस्ते 👋", false, 900)
-        );
-
-        alice.acknowledge(out.outbox_id, false).unwrap();
-        assert_eq!(only_message(&alice, 1_000).delivery, Delivery::Sent);
-        alice.acknowledge(out.outbox_id, true).unwrap();
-        assert_eq!(only_message(&alice, 1_000).delivery, Delivery::Delivered);
-        assert!(alice.next_outgoing(1_000).unwrap().is_none());
-
-        let chat = bob.chats(900).unwrap().remove(0);
-        assert_eq!(chat.unread, 1);
-        bob.mark_read(chat.id).unwrap();
-        assert_eq!(bob.chats(900).unwrap()[0].unread, 0);
-        assert!(
-            alice.receive_envelope(out.payload, 0).is_err(),
-            "sender cannot open it"
-        );
-    }
-
-    #[test]
-    fn strangers_cannot_write_and_bad_input_is_refused() {
+    fn bad_input_is_refused() {
         let (alice, bob) = (open(&dir("stranger-a")), open(&dir("stranger-b")));
         let chat = alice
             .add_contact(bob.contact_code(), "Bob".into(), 0)
             .unwrap();
-        alice.send_message(chat.clone(), "hi".into(), 0).unwrap();
-        let out = alice.next_outgoing(0).unwrap().unwrap();
-        assert!(matches!(
-            bob.receive_envelope(out.payload, 0),
-            Err(CoreError::UnknownSender)
-        ));
-
         let code = bob.contact_code();
         let swapped = format!("{}{}", &code[..code.len() - 64], "11".repeat(32));
         for bad in [
@@ -634,20 +575,5 @@ mod tests {
         alice.send_message(chat, "hi".into(), 0).unwrap();
         assert_eq!(only_message(&alice, 7 * DAY - 1).delivery, Delivery::Queued);
         assert_eq!(only_message(&alice, 7 * DAY).delivery, Delivery::Failed);
-    }
-
-    #[test]
-    fn conservation_still_sends_messages() {
-        let (alice, bob) = (open(&dir("saver-a")), open(&dir("saver-b")));
-        let chat = alice
-            .add_contact(bob.contact_code(), "Bob".into(), 0)
-            .unwrap();
-        let saving = DeviceProfile {
-            power_mode: power_mode(10, false),
-            ..profile()
-        };
-        alice.set_profile(saving, 0).unwrap();
-        alice.send_message(chat, "hi".into(), 0).unwrap();
-        assert!(alice.next_outgoing(0).unwrap().is_some());
     }
 }

@@ -64,7 +64,7 @@ fun ConversationScreen(chat: Chat, onBack: () -> Unit, onSend: suspend (String) 
                 title = {
                     Column {
                         Text(chat.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        RoutePill(chat.route, chat.hops)
+                        RoutePill(chat.route)
                     }
                 },
                 navigationIcon = { IconButton(onBack) { Glyph(R.drawable.ic_back, "Back", tint = MaterialTheme.colorScheme.onSurface) } },

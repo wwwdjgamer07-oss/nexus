@@ -41,13 +41,15 @@ import org.nexus.app.ui.Avatar
 import org.nexus.app.ui.ConservationBanner
 import org.nexus.app.ui.DeviceBadge
 import org.nexus.app.ui.Glyph
+import org.nexus.app.ui.MeshOffNotice
+import org.nexus.app.ui.MeshSwitch
 import org.nexus.app.ui.RoutePill
 import org.nexus.app.ui.ScreenTitle
 import org.nexus.app.ui.plainFieldColors
 import org.nexus.app.ui.timeLabel
 
 @Composable
-fun ChatsScreen(vm: ChatsViewModel, device: Device, onOpen: (String) -> Unit) {
+fun ChatsScreen(vm: ChatsViewModel, device: Device, mesh: MeshSwitch, onMesh: (Boolean) -> Unit, onOpen: (String) -> Unit) {
     val query by vm.query.collectAsStateWithLifecycle()
     val chats by vm.results.collectAsStateWithLifecycle()
     var adding by rememberSaveable { mutableStateOf(false) }
@@ -74,6 +76,7 @@ fun ChatsScreen(vm: ChatsViewModel, device: Device, onOpen: (String) -> Unit) {
             colors = plainFieldColors(),
         )
         if (device.paused) ConservationBanner(device, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp))
+        MeshOffNotice(mesh, { onMesh(true) }, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp))
         if (chats.isEmpty()) {
             Text(
                 if (query.isBlank()) "No chats yet. Add a contact to start one." else "Nothing matches \"${query.trim()}\".",
@@ -123,7 +126,7 @@ private fun ChatRow(chat: Chat, modifier: Modifier, onClick: () -> Unit) {
                     ) { Text(if (chat.unread > 99) "99+" else "${chat.unread}") }
                 }
             }
-            RoutePill(chat.route, chat.hops)
+            RoutePill(chat.route)
         }
     }
 }

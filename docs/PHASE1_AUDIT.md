@@ -129,6 +129,27 @@ different, newer message. `lkq_outbox` and `quarantine_inbox` now use `AUTOINCRE
   repeat by its ID, which travels inside the sealed envelope.
 - **Unknown senders.** Their envelopes are refused, so strangers cannot create chats.
 
+## Phase 5 transport
+
+`nexus-core/src/ffi/link.rs` is the whole protocol; `android/.../mesh/` only moves packets. Each
+connection is one `Link`: Noise XX handshake, then encrypted frames (hello with battery and routes,
+gateway beacon, message, acknowledgement).
+
+- **Radios.** BLE always. Wi-Fi Aware if the phone has it and it is free, otherwise Wi-Fi Direct.
+  Both Wi-Fi radios need Android 10. With several links to one device, the fastest carries messages.
+- **Who connects.** Of two phones, the one with the lower random token. Bluetooth changes its token
+  every 15 minutes, so it cannot be used to follow a phone; the Wi-Fi tokens last as long as the
+  radio runs.
+- **Public Wi-Fi passphrase.** Android requires one, and a known one avoids dialogs. It protects
+  nothing. Encryption and identity come from Noise.
+- **Conservation.** Wi-Fi stops and Bluetooth scans 10 s per minute. Existing links stay, and
+  messages are still sent and relayed.
+- **Relaying.** The author keeps a copy and retries until the recipient confirms or 7 days pass;
+  a relay hands its copy over. Only the recipient itself can confirm delivery.
+- **Relay space.** Half the outbox. A flood pushes out the oldest relayed messages, never our own.
+- **Not sent yet.** Community documents: nothing creates them. Beacons are passed on, but no phone
+  announces itself as a gateway until tunnelling exists.
+
 ## Open
 
 - `snow` does not wipe its handshake keys from memory. The exposure is limited to process memory.

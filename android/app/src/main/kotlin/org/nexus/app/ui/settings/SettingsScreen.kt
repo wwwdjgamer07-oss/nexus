@@ -98,7 +98,7 @@ fun SettingsScreen(vm: DeviceViewModel, device: Device, theme: NexusTheme, onThe
                 Switch(simulated, onCheckedChange = null)
             }
             Text(
-                "Messages are saved and encrypted on this phone. They cannot leave it until the radios are connected.",
+                "Messages are encrypted on this phone. They travel straight to nearby phones, never through a server.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
