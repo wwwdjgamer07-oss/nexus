@@ -17,7 +17,7 @@ exus-core).
   PRAGMA journal_mode=WAL;
   PRAGMA synchronous=FULL;
   PRAGMA foreign_keys=ON;
-- **Dual-Plane Separation:** Separate User Plane writes (messages/calls, including `user_message` items in `lkq_outbox`) from Intelligence Plane writes (embeddings, background docs, `background` items in `lkq_outbox`, local LLM). Under Conservation mode (battery <15% or thermal throttling), pause the Intelligence Plane and keep the User Plane running.
+- **Dual-Plane Separation:** Separate User Plane writes (messages/calls, including `user_message` items in `lkq_outbox`) from Intelligence Plane writes (embeddings, background docs, `intel_doc` / `embedding_sync` items in `lkq_outbox`, local LLM). Under Conservation mode (battery <15% or thermal throttling), pause the Intelligence Plane and keep the User Plane running within the halved LKQ cap.
 - **Adaptive Hardware Tiers (DeviceProfile):**
   - Low (3-4 GB RAM): light relay, 50 MB WAL/LKQ cap, <=100 MB shards, local LLM disabled under load, Wi-Fi Direct fallback.
   - Mid (6-8 GB RAM): router + shard node, 250 MB cap, <=1 GB shards, 1B-1.5B quantized model.

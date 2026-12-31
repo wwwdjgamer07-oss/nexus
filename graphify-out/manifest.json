@@ -6,33 +6,33 @@
     "semantic_hash": ""
   },
   "nexus-core/Cargo.toml": {
-    "mtime": 1798722778.2412922,
-    "seen": 1798722836.5115242,
-    "ast_hash": "8872103e7f42f56f1fbbc22dd04b472e",
+    "mtime": 1798724911.7937627,
+    "seen": 1798725031.7151406,
+    "ast_hash": "f783ce3c9eab71622eb6f1eb9a57780c",
     "semantic_hash": ""
   },
   "nexus-core/src/db/mod.rs": {
-    "mtime": 1798723044.3803546,
-    "seen": 1798723063.3913543,
-    "ast_hash": "a493b280c82b7f01fe106cfb88784333",
+    "mtime": 1798724912.2320163,
+    "seen": 1798725031.7151406,
+    "ast_hash": "e3515f1add88426f8b2a60c38c579644",
     "semantic_hash": ""
   },
   "nexus-core/src/device/mod.rs": {
-    "mtime": 1798722778.3589795,
-    "seen": 1798722836.5115242,
-    "ast_hash": "ccc78bd1aec9d1463d17659a9fb753b8",
+    "mtime": 1798724912.2340183,
+    "seen": 1798725031.7162929,
+    "ast_hash": "f78667803ee6beb9bc733ff19416729f",
     "semantic_hash": ""
   },
   "nexus-core/src/lib.rs": {
-    "mtime": 1798722778.2941113,
-    "seen": 1798722836.5115242,
-    "ast_hash": "1686e5f79c78e03fec12f8ebe7dd1ba5",
+    "mtime": 1798723300.565434,
+    "seen": 1798723377.5660508,
+    "ast_hash": "2b38436be6a1e01f8fc0ecb9024092f1",
     "semantic_hash": ""
   },
   "nexus-core/tests/phase1_db.rs": {
-    "mtime": 1798723025.3416345,
-    "seen": 1798723032.7136436,
-    "ast_hash": "0a1f031f0c2a27b042e07ddd681dfb33",
+    "mtime": 1798724951.8278866,
+    "seen": 1798725031.7162929,
+    "ast_hash": "9ae082c998eb47c09619914b0429a318",
     "semantic_hash": ""
   },
   ".claude/CLAUDE.md": {
@@ -42,9 +42,45 @@
     "semantic_hash": ""
   },
   "CLAUDE.md": {
-    "mtime": 1798723025.0074878,
-    "seen": 1798723032.7136436,
-    "ast_hash": "a90309e0a9590139adc00cfcb97dee3a",
+    "mtime": 1798723665.5115345,
+    "seen": 1798724624.8656476,
+    "ast_hash": "a03bc890f7278ccbf126f79b57fcef80",
+    "semantic_hash": ""
+  },
+  "nexus-core/src/crypto/mod.rs": {
+    "mtime": 1798724912.212341,
+    "seen": 1798725031.7151406,
+    "ast_hash": "a5ff13c00929ca9a79c2645cf38dfaeb",
+    "semantic_hash": ""
+  },
+  "nexus-core/src/db/signed.rs": {
+    "mtime": 1798723302.268299,
+    "seen": 1798723377.5660508,
+    "ast_hash": "3d3c1b71676196b2e0208de9bf4860ab",
+    "semantic_hash": ""
+  },
+  "nexus-core/src/routing/mod.rs": {
+    "mtime": 1798724912.237017,
+    "seen": 1798725031.7162929,
+    "ast_hash": "16f5e23769420e7d9876dc0a56e1a073",
+    "semantic_hash": ""
+  },
+  "nexus-core/src/shard/mod.rs": {
+    "mtime": 1798723302.276955,
+    "seen": 1798723377.5660508,
+    "ast_hash": "914a308e143d626d5d070836e192cb22",
+    "semantic_hash": ""
+  },
+  "nexus-core/tests/phase2.rs": {
+    "mtime": 1798724912.2997413,
+    "seen": 1798725031.7162929,
+    "ast_hash": "96bbaed745701f3442e100f03faf1da6",
+    "semantic_hash": ""
+  },
+  "docs/PHASE1_AUDIT.md": {
+    "mtime": 1798724951.6026945,
+    "seen": 1798725031.7162929,
+    "ast_hash": "6f8d47fe74498d280bd12c7bc4bbb95a",
     "semantic_hash": ""
   }
 }

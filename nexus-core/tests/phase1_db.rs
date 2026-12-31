@@ -1,6 +1,7 @@
 use std::{collections::BTreeSet, fs, path::PathBuf, process::Command, time::Duration};
 
-use nexus_core::db::LkqKind::{Background, UserMessage};
+use nexus_core::crypto::Envelope;
+use nexus_core::db::LkqKind::{EmbeddingSync, IntelDoc, UserMessage};
 use nexus_core::db::{DbError, Message, PrivateDb, ShardManifest, SharedDb};
 use nexus_core::device::{DeviceProfile, DeviceTier, PowerMode};
 use rusqlite::Connection;
@@ -22,9 +23,14 @@ fn fresh_dir(name: &str) -> PathBuf {
 
 fn open_both(dir: &std::path::Path, mode: PowerMode) -> (PrivateDb, SharedDb) {
     (
-        PrivateDb::open(dir.join("private.db"), low(mode)).unwrap(),
+        PrivateDb::open(dir.join("private.db"), low(mode), &[9; 32]).unwrap(),
         SharedDb::open(dir.join("shared.db"), low(mode)).unwrap(),
     )
+}
+
+/// Right size, meaningless content: storage does not look inside.
+fn envelope(fill: u8, len: usize) -> Envelope {
+    Envelope::from_bytes(vec![fill; len]).unwrap()
 }
 
 fn message(id: u8) -> Message {
@@ -74,7 +80,9 @@ fn databases_are_isolated() {
     };
     let tables = |file: &str| -> BTreeSet<String> {
         raw(file)
-            .prepare("SELECT name FROM sqlite_schema WHERE type = 'table'")
+            .prepare(
+                "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+            )
             .unwrap()
             .query_map([], |r| r.get(0))
             .unwrap()
@@ -90,7 +98,9 @@ fn databases_are_isolated() {
             "peers",
             "conversations",
             "messages",
-            "private_embeddings"
+            "private_embeddings",
+            "routes",
+            "key_check"
         ])
     );
     assert_eq!(
@@ -101,7 +111,8 @@ fn databases_are_isolated() {
             "gateway_beacons",
             "shard_manifests",
             "lkq_outbox",
-            "quarantine_inbox"
+            "quarantine_inbox",
+            "storage_usage"
         ])
     );
 
@@ -112,7 +123,7 @@ fn databases_are_isolated() {
         raw("private.db").execute_batch("BEGIN IMMEDIATE").is_err(),
         "lock not held"
     );
-    shared.enqueue_lkq(Background, None, 0, b"x", 0, 1).unwrap();
+    shared.enqueue_lkq(IntelDoc, None, 0, b"x", 0, 1).unwrap();
     lock.execute_batch("ROLLBACK").unwrap();
 
     let lock = raw("shared.db");
@@ -135,7 +146,7 @@ fn crash_child() {
     private.insert_conversation(&CONVERSATION, "c", 0).unwrap();
     private.insert_message(&message(1)).unwrap();
     shared
-        .enqueue_lkq(UserMessage, Some(&PEER), 5, b"queued", 100, 1_000)
+        .enqueue_message(&PEER, &envelope(b'q', 300), 5, 100, 1_000)
         .unwrap();
     shared
         .quarantine(&PEER, &[8; 64], b"untrusted", 200)
@@ -172,7 +183,7 @@ fn writes_survive_a_crash() {
     );
     assert_eq!(
         (item.payload.as_slice(), item.created_at, item.expires_at),
-        (&b"queued"[..], 100, 1_100)
+        (&[b'q'; 300][..], 100, 1_100)
     );
 
     let held = shared.quarantined(1).unwrap().unwrap();
@@ -199,10 +210,10 @@ fn foreign_keys_are_enforced() {
 fn lkq_orders_by_priority_and_expires() {
     let (_, shared) = open_both(&fresh_dir("lkq"), PowerMode::Balanced);
     shared
-        .enqueue_lkq(Background, None, 1, b"low", 0, 1_000)
+        .enqueue_lkq(IntelDoc, None, 1, b"low", 0, 1_000)
         .unwrap();
     shared
-        .enqueue_lkq(Background, None, 9, b"high", 0, 10)
+        .enqueue_lkq(IntelDoc, None, 9, b"high", 0, 10)
         .unwrap();
     assert_eq!(shared.next_lkq(5).unwrap().unwrap().payload, b"high");
     assert_eq!(shared.next_lkq(10).unwrap().unwrap().payload, b"low");
@@ -214,15 +225,13 @@ fn byte_caps_are_enforced() {
     let (_, shared) = open_both(&fresh_dir("caps"), PowerMode::Balanced);
     let big = vec![0; 30 * MB];
 
-    shared
-        .enqueue_lkq(Background, None, 0, &big, 0, 10)
-        .unwrap();
+    shared.enqueue_lkq(IntelDoc, None, 0, &big, 0, 10).unwrap();
     assert!(matches!(
-        shared.enqueue_lkq(Background, None, 0, &big, 5, 10),
+        shared.enqueue_lkq(IntelDoc, None, 0, &big, 5, 10),
         Err(DbError::CapExceeded { .. })
     ));
     shared
-        .enqueue_lkq(Background, None, 0, &big, 10, 10)
+        .enqueue_lkq(IntelDoc, None, 0, &big, 10, 10)
         .expect("expired item should free its space");
 
     // Quarantine has its own budget, so the full outbox does not block it.
@@ -273,16 +282,29 @@ fn low_tier_conservation_tightens_caps_and_pauses_intelligence() {
     private.insert_message(&message(1)).unwrap();
 
     let queued = shared
-        .enqueue_lkq(UserMessage, Some(&PEER), 0, b"hi", 0, 10)
+        .enqueue_message(&PEER, &envelope(0, 200), 0, 0, 10)
         .unwrap();
     assert_eq!(shared.next_lkq(0).unwrap().unwrap().id, queued);
+
+    // User messages are allowed only up to the halved cap (25 MB).
+    let big = envelope(0, 64 * 1024);
+    let mut sent = 1;
+    let full = loop {
+        match shared.enqueue_message(&PEER, &big, 0, 0, 10) {
+            Ok(_) => sent += 1,
+            Err(e) => break e,
+        }
+    };
+    assert!(matches!(full, DbError::CapExceeded { cap_bytes, .. } if cap_bytes == 25 * MB as u64));
+    assert_eq!(sent, 1 + (25 * MB - 456) / (64 * 1024 + 256));
 
     // Intelligence Plane does not.
     paused(private.put_embedding(&[1; 16], "m", &[1.0]));
     paused(shared.put_embedding(&[1; 32], "m", &[1.0]));
+    paused(shared.enqueue_lkq(IntelDoc, None, 0, b"x", 0, 10).map(drop));
     paused(
         shared
-            .enqueue_lkq(Background, None, 0, b"x", 0, 10)
+            .enqueue_lkq(EmbeddingSync, None, 0, b"x", 0, 10)
             .map(drop),
     );
 
@@ -301,47 +323,64 @@ fn low_tier_conservation_tightens_caps_and_pauses_intelligence() {
     private.set_profile(balanced).unwrap();
     shared.set_profile(balanced).unwrap();
     private.put_embedding(&[1; 16], "m", &[1.0]).unwrap();
-    shared
-        .enqueue_lkq(Background, None, 0, b"x", 0, 10)
-        .unwrap();
+    shared.enqueue_lkq(IntelDoc, None, 0, b"x", 0, 10).unwrap();
     shared.insert_shard(&shard(0, 60, None)).unwrap();
 }
 
 #[test]
-fn user_messages_displace_background_but_never_each_other() {
+fn user_messages_displace_intelligence_items_but_never_each_other() {
     let (_, mut shared) = open_both(&fresh_dir("displace"), PowerMode::Balanced);
-    let mb = |n: usize| vec![0; n * MB];
-    shared
-        .enqueue_lkq(Background, None, 1, &mb(20), 0, 100)
-        .unwrap();
-    let high_priority = shared
-        .enqueue_lkq(Background, None, 9, &mb(20), 0, 100)
-        .unwrap();
+    let intel = |priority, bytes| {
+        shared
+            .enqueue_lkq(IntelDoc, None, priority, &vec![0; bytes], 0, 100)
+            .unwrap()
+    };
+    intel(1, 25 * MB);
+    let high_priority = intel(9, 25 * MB - 1_000);
 
-    // 40 MB of 50 used: only the low-priority item has to go.
-    shared
-        .enqueue_lkq(UserMessage, None, 0, &mb(20), 0, 100)
+    // Full: only the low-priority item has to go.
+    let first = shared
+        .enqueue_message(&PEER, &envelope(0, 1_000), 0, 0, 100)
         .unwrap();
-    assert_eq!(shared.next_lkq(0).unwrap().unwrap().id, high_priority);
-
-    // Too big even without background work: refused, and nothing is evicted for it.
-    assert!(matches!(
-        shared.enqueue_lkq(UserMessage, None, 0, &mb(40), 0, 100),
-        Err(DbError::CapExceeded { .. })
-    ));
-    assert_eq!(shared.next_lkq(0).unwrap().unwrap().id, high_priority);
+    let next = shared.next_lkq(0).unwrap().unwrap();
+    assert_eq!(next.id, high_priority);
+    shared.ack_lkq(high_priority).unwrap();
+    assert_eq!(
+        shared.next_lkq(0).unwrap().unwrap().id,
+        first,
+        "low priority item was evicted"
+    );
 
     // Conservation halves the cap below what is queued; a user message still gets in,
-    // and queued background work is not offered for sending.
+    // and queued Intelligence Plane work is not offered for sending.
+    let queued = shared
+        .enqueue_lkq(IntelDoc, None, 9, &vec![0; 40 * MB], 0, 100)
+        .unwrap();
     shared.set_profile(low(PowerMode::Conservation)).unwrap();
-    assert_eq!(shared.next_lkq(0).unwrap().unwrap().kind, UserMessage);
+    assert_eq!(shared.next_lkq(0).unwrap().unwrap().id, first);
     shared
-        .enqueue_lkq(UserMessage, None, 0, b"hi", 0, 100)
+        .enqueue_message(&PEER, &envelope(0, 200), 0, 0, 100)
         .unwrap();
     shared.set_profile(low(PowerMode::Balanced)).unwrap();
-    assert_eq!(
-        shared.next_lkq(0).unwrap().unwrap().kind,
-        UserMessage,
-        "background was displaced"
+    assert!(!shared.ack_lkq(queued).unwrap(), "intel item was displaced");
+    assert!(
+        shared.ack_lkq(first).unwrap(),
+        "earlier user message was kept"
     );
+}
+
+#[test]
+fn late_acknowledgement_cannot_delete_a_newer_item() {
+    let (_, shared) = open_both(&fresh_dir("ids"), PowerMode::Balanced);
+    let old = shared.enqueue_lkq(IntelDoc, None, 0, b"x", 0, 10).unwrap();
+    shared.prune_lkq(10).unwrap();
+    let new = shared
+        .enqueue_message(&PEER, &envelope(0, 200), 0, 10, 10)
+        .unwrap();
+    assert!(!shared.ack_lkq(old).unwrap());
+    assert_eq!(shared.next_lkq(10).unwrap().unwrap().id, new);
+
+    let old = shared.quarantine(&PEER, &[0; 64], b"x", 0).unwrap();
+    shared.delete_quarantine(old).unwrap();
+    assert_ne!(shared.quarantine(&PEER, &[0; 64], b"y", 0).unwrap(), old);
 }
