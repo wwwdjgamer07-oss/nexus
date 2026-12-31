@@ -83,7 +83,10 @@ class DirectRadio(private val context: Context, private val mesh: Mesh) {
                 group.value = if (info?.groupFormed == true && address != null) Group(info.isGroupOwner, address) else null
             }
         }
-        launch { group.collectLatest { if (it != null) attempt { if (it.owner) host(it.address) else join(it.address) } } }
+        launch { group.collectLatest { if (it != null) attempt { if (it.owner) {
+            // Only on the group's own address, not on the home network.
+            mesh.host(ServerSocket(PORT, 8, it.address), Radio.WifiDirect)
+        } else join(it.address) } } }
         try {
             manager.setDnsSdResponseListeners(channel, null) { _, record, _ ->
                 val theirs = record["t"]
@@ -134,17 +137,6 @@ class DirectRadio(private val context: Context, private val mesh: Mesh) {
         .setPassphrase(PASSPHRASE)
         .enablePersistentMode(false)
         .build()
-
-    private suspend fun host(address: InetAddress) = coroutineScope {
-        // Only on the group's own address, not on the home network.
-        ServerSocket(PORT, 8, address).use { server ->
-            while (true) {
-                val socket = server.acceptCancellable()
-                if (!mesh.hasRoom) socket.close()
-                else launch { mesh.serve(SocketPipe(socket, Radio.WifiDirect, initiator = false)) }
-            }
-        }
-    }
 
     private suspend fun join(owner: InetAddress) {
         while (true) {

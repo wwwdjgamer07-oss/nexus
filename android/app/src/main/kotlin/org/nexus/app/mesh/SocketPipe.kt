@@ -1,5 +1,6 @@
 package org.nexus.app.mesh
 
+import android.net.Network
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -9,8 +10,14 @@ import java.io.IOException
 import java.net.Socket
 import kotlin.concurrent.thread
 
-/** Packets over TCP: two length bytes, then the packet. Used by both Wi-Fi radios. */
-class SocketPipe(private val socket: Socket, override val radio: Radio, override val initiator: Boolean) : Pipe {
+/** Packets over TCP: two length bytes, then the packet. Used by all Wi-Fi radios. */
+class SocketPipe(
+    private val socket: Socket,
+    override val radio: Radio,
+    override val initiator: Boolean,
+    network: Network? = null,
+) : Pipe {
+    override val callPath = CallPath(network, socket.localAddress, socket.inetAddress)
     override val maxPacket = 16_384
     override val packets = Channel<ByteArray>(16)
 

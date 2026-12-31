@@ -22,6 +22,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
@@ -37,7 +38,7 @@ private const val CHANNEL = "mesh"
 private const val NOTIFICATION = 1
 
 /**
- * Keeps the mesh running while the app is in the background. In Conservation mode Wi-Fi stops and
+ * Keeps the mesh running while the app is in the background. In Conservation mode Wi-Fi Aware and Direct stop and
  * Bluetooth searches rarely, but links stay up, so messages are still sent and relayed.
  */
 class MeshService : Service() {
@@ -66,12 +67,18 @@ class MeshService : Service() {
     }
 
     private fun run() {
-        val core = (application as NexusApplication).core
-        val mesh = Mesh(core)
+        val app = application as NexusApplication
+        val core = app.core
+        val mesh = app.mesh
+        app.callEffects // rings even if the app was never opened since the restart
+        val inCall = app.calls.call.map { it?.active == true }
         val saving = core.device.filterNotNull().map { it.paused }.distinctUntilChanged()
         scope.launch { keepRunning(mesh, Radio.Ble) { BleRadio(this@MeshService, mesh, saving).run() } }
+        // Cheap enough to stay on in Conservation mode, so that voice calls remain possible.
+        scope.launch { keepRunning(mesh, Radio.Lan) { LanRadio(this@MeshService, mesh).run() } }
         scope.launch {
-            saving.collectLatest { on ->
+            // Never pull the link out from under a call.
+            saving.combine(inCall) { save, call -> save && !call }.distinctUntilChanged().collectLatest { on ->
                 if (!on) runWifi(mesh)
                 else listOf(Radio.WifiAware, Radio.WifiDirect).forEach { mesh.setState(it, RadioState.Paused) }
             }

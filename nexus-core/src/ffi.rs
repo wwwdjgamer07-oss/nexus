@@ -49,6 +49,8 @@ pub enum CoreError {
     Protocol,
     #[error("the other device stopped answering")]
     Stalled,
+    #[error("calls need a direct Wi-Fi link")]
+    NoCallLink,
     #[error("storage error: {0}")]
     Storage(DbError),
     #[error("crypto error: {0}")]
@@ -211,8 +213,14 @@ impl Core {
 
     /// Starts a connection to a nearby device. `initiator` is the side that connected;
     /// `max_packet` is the largest packet the radio can carry, at least 20 bytes.
-    pub fn open_link(self: Arc<Self>, initiator: bool, max_packet: u32) -> Result<Arc<Link>> {
-        Link::open(self, initiator, max_packet)
+    /// Calls work only with `direct_wifi`.
+    pub fn open_link(
+        self: Arc<Self>,
+        initiator: bool,
+        max_packet: u32,
+        direct_wifi: bool,
+    ) -> Result<Arc<Link>> {
+        Link::open(self, initiator, max_packet, direct_wifi)
     }
 
     /// Public keys to give to a friend. Safe to share; it proves the keys belong together.

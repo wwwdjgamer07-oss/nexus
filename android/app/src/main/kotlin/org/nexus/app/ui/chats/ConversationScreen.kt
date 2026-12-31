@@ -1,5 +1,6 @@
 package org.nexus.app.ui.chats
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -22,22 +23,31 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import org.nexus.app.R
 import org.nexus.app.core.Attachment
 import org.nexus.app.core.Chat
@@ -53,7 +63,13 @@ import org.nexus.app.ui.timeLabel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ConversationScreen(chat: Chat, onBack: () -> Unit, onSend: suspend (String) -> String?) {
+fun ConversationScreen(
+    chat: Chat,
+    onBack: () -> Unit,
+    onSend: suspend (String) -> String?,
+    saving: Boolean,
+    onCall: (video: Boolean) -> Unit,
+) {
     var error by remember { mutableStateOf<String?>(null) }
     val list = rememberLazyListState()
     // Follow new messages. The list is reversed, so item 0 is the newest.
@@ -68,6 +84,13 @@ fun ConversationScreen(chat: Chat, onBack: () -> Unit, onSend: suspend (String) 
                     }
                 },
                 navigationIcon = { IconButton(onBack) { Glyph(R.drawable.ic_back, "Back", tint = MaterialTheme.colorScheme.onSurface) } },
+                actions = {
+                    if (chat.peerId != null) {
+                        val far = if (chat.onWifi) null else "Calls need a direct Wi-Fi link to ${chat.name}"
+                        CallButton(R.drawable.ic_call, "Voice call", far) { onCall(false) }
+                        CallButton(R.drawable.ic_videocam, "Video call", far ?: "Video is off while saving battery".takeIf { saving }) { onCall(true) }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
@@ -101,6 +124,26 @@ fun ConversationScreen(chat: Chat, onBack: () -> Unit, onSend: suspend (String) 
                     Text("End-to-end encrypted", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+        }
+    }
+}
+
+/** Greyed out when [blocked]; a tap then says why. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CallButton(@DrawableRes icon: Int, label: String, blocked: String?, onClick: () -> Unit) {
+    val tooltip = rememberTooltipState()
+    val scope = rememberCoroutineScope()
+    TooltipBox(
+        TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+        { PlainTooltip { Text(blocked ?: label) } },
+        tooltip,
+    ) {
+        IconButton(
+            onClick = { if (blocked == null) onClick() else scope.launch { tooltip.show() } },
+            modifier = Modifier.semantics { if (blocked != null) stateDescription = blocked },
+        ) {
+            Glyph(icon, label, tint = if (blocked == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
         }
     }
 }

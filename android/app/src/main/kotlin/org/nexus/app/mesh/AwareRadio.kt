@@ -82,7 +82,7 @@ class AwareRadio(context: Context, private val mesh: Mesh) {
 
                     override fun onMessageReceived(peer: PeerHandle, message: ByteArray) {
                         val theirs = message.decodeToString()
-                        if (theirs.length != token.length || !mesh.hasRoom || hosted.size >= MAX_TRACKED || !hosted.add(theirs)) return
+                        if (theirs.length != token.length || !mesh.hasRoom(Radio.WifiAware) || hosted.size >= MAX_TRACKED || !hosted.add(theirs)) return
                         launch {
                             try {
                                 attempt { host(publisher.await(), peer) }
@@ -156,8 +156,11 @@ class AwareRadio(context: Context, private val mesh: Mesh) {
     private suspend fun keepConnecting(name: String, session: SubscribeDiscoverySession, peer: PeerHandle) {
         try {
             var failures = 0
+            var peerId: String? = null
             while (failures < 20) {
-                val connected = mesh.hasRoom && attempt { join(name, session, peer) }
+                // The same phone can be reported twice. A second link would replace the first, over and over.
+                val linked = peerId?.let { mesh.isLinked(it, Radio.WifiAware) } == true
+                val connected = linked || mesh.hasRoom(Radio.WifiAware) && attempt { join(name, session, peer) { peerId = it } }
                 failures = if (connected) 0 else failures + 1
                 delay(10.seconds * (1 shl minOf(failures, 5)))
             }
@@ -166,7 +169,7 @@ class AwareRadio(context: Context, private val mesh: Mesh) {
         }
     }
 
-    private suspend fun join(name: String, session: DiscoverySession, peer: PeerHandle) {
+    private suspend fun join(name: String, session: DiscoverySession, peer: PeerHandle, onPeer: (String) -> Unit) {
         val hosting = CompletableDeferred<Unit>()
         clients[name] = hosting
         session.sendMessage(peer, 1, token.encodeToByteArray())
@@ -176,7 +179,7 @@ class AwareRadio(context: Context, private val mesh: Mesh) {
             val address = info.peerIpv6Addr ?: throw IOException("no address")
             val socket = network.socketFactory.createSocket()
             socket.connect(InetSocketAddress(address, info.port), NETWORK_TIMEOUT_MS)
-            mesh.serve(SocketPipe(socket, Radio.WifiAware, initiator = true))
+            mesh.serve(SocketPipe(socket, Radio.WifiAware, initiator = true, network), onPeer)
         }
     }
 
@@ -184,9 +187,9 @@ class AwareRadio(context: Context, private val mesh: Mesh) {
         ServerSocket(0).use { server ->
             val specifier = WifiAwareNetworkSpecifier.Builder(session, peer)
                 .setPskPassphrase(PASSPHRASE).setPort(server.localPort).build()
-            withNetwork(specifier, { session.sendMessage(peer, 2, byteArrayOf(1)) }) { _, _ ->
+            withNetwork(specifier, { session.sendMessage(peer, 2, byteArrayOf(1)) }) { network, _ ->
                 val socket = server.acceptCancellable(NETWORK_TIMEOUT_MS)
-                mesh.serve(SocketPipe(socket, Radio.WifiAware, initiator = false))
+                mesh.serve(SocketPipe(socket, Radio.WifiAware, initiator = false, network))
             }
         }
     }
@@ -245,6 +248,17 @@ internal suspend fun attempt(action: suspend () -> Unit): Boolean = try {
 } catch (e: Exception) {
     Log.i(TAG, "Wi-Fi attempt failed: ${e.message ?: e}")
     false
+}
+
+/** Serves everyone who connects to [server], until cancelled. */
+internal suspend fun Mesh.host(server: ServerSocket, radio: Radio, network: Network? = null) = coroutineScope {
+    server.use {
+        while (true) {
+            val socket = server.acceptCancellable()
+            if (!hasRoom(radio)) socket.close()
+            else launch { serve(SocketPipe(socket, radio, initiator = false, network)) }
+        }
+    }
 }
 
 /** `accept` cannot be cancelled, so it waits in short rounds. */

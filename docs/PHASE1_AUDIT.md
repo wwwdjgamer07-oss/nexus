@@ -150,6 +150,26 @@ gateway beacon, message, acknowledgement).
 - **Not sent yet.** Community documents: nothing creates them. Beacons are passed on, but no phone
   announces itself as a gateway until tunnelling exists.
 
+## Phase 6A calls
+
+Voice and video for two contacts on one Wi-Fi link: Wi-Fi Aware, Wi-Fi Direct or the same network.
+
+- **Library.** `webrtc-sdk/android`, because it follows current Chromium releases. Its BSD licence
+  must be shown to users once the app is distributed.
+- **Signals.** `CallSignal` in `link.rs`: offer, answer, port, hang up, camera on/off. Rust sends and
+  accepts them only on Wi-Fi links and only between contacts. They are never stored or relayed.
+- **Media.** Encrypted by WebRTC (DTLS-SRTP). The key fingerprints are in the offer and answer, so
+  Noise vouches for them.
+- **Bridge.** WebRTC refuses the link-local addresses of Wi-Fi Aware and may miss Wi-Fi Direct. It
+  therefore only talks to `127.0.0.1`, and `MediaBridge` passes packets to the one authenticated link.
+  The other side can name a port but never an address.
+- **Link changes.** The caller moves to the new link and sends a new offer for the same call. A call
+  waits 60 seconds for a link.
+- **Same Wi-Fi network.** New `LanRadio`, found by DNS-SD. It searches 10 of every 30 seconds and stays
+  on in Conservation mode, so voice calls remain possible there. Video is refused.
+- **New Wi-Fi link wins.** A phone that comes back replaces its old link. Before, the dead link
+  blocked it for up to 11 minutes.
+
 ## Open
 
 - `snow` does not wipe its handshake keys from memory. The exposure is limited to process memory.

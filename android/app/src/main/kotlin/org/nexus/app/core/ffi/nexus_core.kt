@@ -763,6 +763,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_nexus_core_checksum_method_link_relays_for(
     ): Int
+    external fun uniffi_nexus_core_checksum_method_link_send_call(
+    ): Int
     external fun uniffi_nexus_core_checksum_method_link_set_carries_messages(
     ): Int
     external fun uniffi_nexus_core_checksum_method_link_set_rssi(
@@ -804,7 +806,7 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_nexus_core_fn_method_core_mark_read(`ptr`: Long,`chatId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_nexus_core_fn_method_core_open_link(`ptr`: Long,`initiator`: Byte,`maxPacket`: Int,uniffi_out_err: Pointer, 
+    external fun uniffi_nexus_core_fn_method_core_open_link(`ptr`: Long,`initiator`: Byte,`maxPacket`: Int,`directWifi`: Byte,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_nexus_core_fn_method_core_send_message(`ptr`: Long,`chatId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
     ): Unit
@@ -824,6 +826,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_nexus_core_fn_method_link_relays_for(`ptr`: Long,`now`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_nexus_core_fn_method_link_send_call(`ptr`: Long,`signal`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_nexus_core_fn_method_link_set_carries_messages(`ptr`: Long,`on`: Byte,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_nexus_core_fn_method_link_set_rssi(`ptr`: Long,`dbm`: Short,uniffi_out_err: Pointer, 
@@ -974,7 +978,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_nexus_core_checksum_method_core_mark_read() and 0xFFFF) != 18378) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_nexus_core_checksum_method_core_open_link() and 0xFFFF) != 48031) {
+    if ((lib.uniffi_nexus_core_checksum_method_core_open_link() and 0xFFFF) != 64371) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_core_send_message() and 0xFFFF) != 38992) {
@@ -996,6 +1000,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_link_relays_for() and 0xFFFF) != 53412) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_link_send_call() and 0xFFFF) != 32611) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_link_set_carries_messages() and 0xFFFF) != 61676) {
@@ -1161,6 +1168,33 @@ public object FfiConverterUByte: FfiConverter<UByte, Byte> {
 
     override fun write(value: UByte, buf: ByteBuffer) {
         buf.put(value.toByte())
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterUShort: FfiConverter<UShort, Short> {
+    override fun lift(value: Short): UShort {
+        return value.toUShort()
+    }
+
+    fun lift(value: Int): UShort {
+        return value.toUShort()
+    }
+
+    override fun read(buf: ByteBuffer): UShort {
+        return lift(buf.getShort())
+    }
+
+    override fun lower(value: UShort): Short {
+        return value.toShort()
+    }
+
+    override fun allocationSize(value: UShort) = 2UL
+
+    override fun write(value: UShort, buf: ByteBuffer) {
+        buf.putShort(value.toShort())
     }
 }
 
@@ -1497,8 +1531,9 @@ public interface CoreInterface {
     /**
      * Starts a connection to a nearby device. `initiator` is the side that connected;
      * `max_packet` is the largest packet the radio can carry, at least 20 bytes.
+     * Calls work only with `direct_wifi`.
      */
-    fun `openLink`(`initiator`: kotlin.Boolean, `maxPacket`: kotlin.UInt): Link
+    fun `openLink`(`initiator`: kotlin.Boolean, `maxPacket`: kotlin.UInt, `directWifi`: kotlin.Boolean): Link
     
     /**
      * Saves the message, then seals and queues it. Once this returns, the message is safe:
@@ -1705,8 +1740,9 @@ open class Core: Disposable, AutoCloseable, CoreInterface
     /**
      * Starts a connection to a nearby device. `initiator` is the side that connected;
      * `max_packet` is the largest packet the radio can carry, at least 20 bytes.
+     * Calls work only with `direct_wifi`.
      */
-    @Throws(CoreException::class)override fun `openLink`(`initiator`: kotlin.Boolean, `maxPacket`: kotlin.UInt): Link {
+    @Throws(CoreException::class)override fun `openLink`(`initiator`: kotlin.Boolean, `maxPacket`: kotlin.UInt, `directWifi`: kotlin.Boolean): Link {
             return FfiConverterTypeLink.lift(
     callWithHandle {
     uniffiRustCallWithError(CoreException) { _status ->
@@ -1714,7 +1750,8 @@ open class Core: Disposable, AutoCloseable, CoreInterface
         it,
         
         FfiConverterBoolean.lower(`initiator`),
-        FfiConverterUInt.lower(`maxPacket`),_status)
+        FfiConverterUInt.lower(`maxPacket`),
+        FfiConverterBoolean.lower(`directWifi`),_status)
 }
     }
     )
@@ -1961,6 +1998,11 @@ public interface LinkInterface {
     fun `relaysFor`(`now`: kotlin.Long): List<kotlin.String>
     
     /**
+     * Queues a call signal; [`Self::next_packet`] sends it ahead of messages.
+     */
+    fun `sendCall`(`signal`: CallSignal)
+    
+    /**
      * With two connections to one device, only the faster one should carry messages.
      */
     fun `setCarriesMessages`(`on`: kotlin.Boolean)
@@ -2134,6 +2176,23 @@ open class Link: Disposable, AutoCloseable, LinkInterface
     }
     )
     }
+    
+
+    
+    /**
+     * Queues a call signal; [`Self::next_packet`] sends it ahead of messages.
+     */
+    @Throws(CoreException::class)override fun `sendCall`(`signal`: CallSignal)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_link_send_call(
+        it,
+        
+        FfiConverterTypeCallSignal.lower(`signal`),_status)
+}
+    }
+    
     
 
     
@@ -2456,6 +2515,11 @@ data class LinkUpdate (
      * Chats, queues or routes changed.
      */
     val `changed`: kotlin.Boolean
+    , 
+    /**
+     * From a contact, over direct Wi-Fi.
+     */
+    val `call`: CallSignal?
     
 ){
     
@@ -2474,17 +2538,20 @@ public object FfiConverterTypeLinkUpdate: FfiConverterRustBuffer<LinkUpdate> {
         return LinkUpdate(
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalTypeCallSignal.read(buf),
         )
     }
 
     override fun allocationSize(value: LinkUpdate) = (
             FfiConverterOptionalString.allocationSize(value.`peerId`) +
-            FfiConverterBoolean.allocationSize(value.`changed`)
+            FfiConverterBoolean.allocationSize(value.`changed`) +
+            FfiConverterOptionalTypeCallSignal.allocationSize(value.`call`)
     )
 
     override fun write(value: LinkUpdate, buf: ByteBuffer) {
             FfiConverterOptionalString.write(value.`peerId`, buf)
             FfiConverterBoolean.write(value.`changed`, buf)
+            FfiConverterOptionalTypeCallSignal.write(value.`call`, buf)
     }
 }
 
@@ -2699,6 +2766,192 @@ public object FfiConverterTypeStatusRecord: FfiConverterRustBuffer<StatusRecord>
 
 
 
+/**
+ * Sets up a call between two contacts. Only sent over a direct Wi-Fi link, never relayed.
+ * The media keys are tied to the SDP, so the link's encryption vouches for them too.
+ */
+sealed class CallSignal {
+    
+    data class Offer(
+        val `callId`: kotlin.Long, 
+        val `video`: kotlin.Boolean, 
+        val `sdp`: kotlin.String) : CallSignal()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Answer(
+        val `callId`: kotlin.Long, 
+        val `sdp`: kotlin.String) : CallSignal()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * The sender's UDP port on this link. The address is the link's own, so it is never sent.
+     */
+    data class IceCandidate(
+        val `callId`: kotlin.Long, 
+        val `port`: kotlin.UShort) : CallSignal()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Hangup(
+        val `callId`: kotlin.Long, 
+        val `reason`: org.nexus.app.core.ffi.HangupReason) : CallSignal()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Camera(
+        val `callId`: kotlin.Long, 
+        val `on`: kotlin.Boolean) : CallSignal()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCallSignal : FfiConverterRustBuffer<CallSignal>{
+    override fun read(buf: ByteBuffer): CallSignal {
+        return when(buf.getInt()) {
+            1 -> CallSignal.Offer(
+                FfiConverterLong.read(buf),
+                FfiConverterBoolean.read(buf),
+                FfiConverterString.read(buf),
+                )
+            2 -> CallSignal.Answer(
+                FfiConverterLong.read(buf),
+                FfiConverterString.read(buf),
+                )
+            3 -> CallSignal.IceCandidate(
+                FfiConverterLong.read(buf),
+                FfiConverterUShort.read(buf),
+                )
+            4 -> CallSignal.Hangup(
+                FfiConverterLong.read(buf),
+                FfiConverterTypeHangupReason.read(buf),
+                )
+            5 -> CallSignal.Camera(
+                FfiConverterLong.read(buf),
+                FfiConverterBoolean.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: CallSignal): ULong = when(value) {
+        is CallSignal.Offer -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterLong.allocationSize(value.`callId`)
+                + FfiConverterBoolean.allocationSize(value.`video`)
+                + FfiConverterString.allocationSize(value.`sdp`)
+            )
+        }
+        is CallSignal.Answer -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterLong.allocationSize(value.`callId`)
+                + FfiConverterString.allocationSize(value.`sdp`)
+            )
+        }
+        is CallSignal.IceCandidate -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterLong.allocationSize(value.`callId`)
+                + FfiConverterUShort.allocationSize(value.`port`)
+            )
+        }
+        is CallSignal.Hangup -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterLong.allocationSize(value.`callId`)
+                + FfiConverterTypeHangupReason.allocationSize(value.`reason`)
+            )
+        }
+        is CallSignal.Camera -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterLong.allocationSize(value.`callId`)
+                + FfiConverterBoolean.allocationSize(value.`on`)
+            )
+        }
+    }
+
+    override fun write(value: CallSignal, buf: ByteBuffer) {
+        when(value) {
+            is CallSignal.Offer -> {
+                buf.putInt(1)
+                FfiConverterLong.write(value.`callId`, buf)
+                FfiConverterBoolean.write(value.`video`, buf)
+                FfiConverterString.write(value.`sdp`, buf)
+                Unit
+            }
+            is CallSignal.Answer -> {
+                buf.putInt(2)
+                FfiConverterLong.write(value.`callId`, buf)
+                FfiConverterString.write(value.`sdp`, buf)
+                Unit
+            }
+            is CallSignal.IceCandidate -> {
+                buf.putInt(3)
+                FfiConverterLong.write(value.`callId`, buf)
+                FfiConverterUShort.write(value.`port`, buf)
+                Unit
+            }
+            is CallSignal.Hangup -> {
+                buf.putInt(4)
+                FfiConverterLong.write(value.`callId`, buf)
+                FfiConverterTypeHangupReason.write(value.`reason`, buf)
+                Unit
+            }
+            is CallSignal.Camera -> {
+                buf.putInt(5)
+                FfiConverterLong.write(value.`callId`, buf)
+                FfiConverterBoolean.write(value.`on`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
 
 
 sealed class CoreException(message: String): kotlin.Exception(message) {
@@ -2722,6 +2975,8 @@ sealed class CoreException(message: String): kotlin.Exception(message) {
         class Protocol(message: String) : CoreException(message)
         
         class Stalled(message: String) : CoreException(message)
+        
+        class NoCallLink(message: String) : CoreException(message)
         
         class Storage(message: String) : CoreException(message)
         
@@ -2750,8 +3005,9 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
             8 -> CoreException.InvalidEnvelope(FfiConverterString.read(buf))
             9 -> CoreException.Protocol(FfiConverterString.read(buf))
             10 -> CoreException.Stalled(FfiConverterString.read(buf))
-            11 -> CoreException.Storage(FfiConverterString.read(buf))
-            12 -> CoreException.Crypto(FfiConverterString.read(buf))
+            11 -> CoreException.NoCallLink(FfiConverterString.read(buf))
+            12 -> CoreException.Storage(FfiConverterString.read(buf))
+            13 -> CoreException.Crypto(FfiConverterString.read(buf))
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
         
@@ -2803,12 +3059,16 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
                 buf.putInt(10)
                 Unit
             }
-            is CoreException.Storage -> {
+            is CoreException.NoCallLink -> {
                 buf.putInt(11)
                 Unit
             }
-            is CoreException.Crypto -> {
+            is CoreException.Storage -> {
                 buf.putInt(12)
+                Unit
+            }
+            is CoreException.Crypto -> {
+                buf.putInt(13)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -2887,6 +3147,46 @@ public object FfiConverterTypeDeviceTier: FfiConverterRustBuffer<DeviceTier> {
     override fun allocationSize(value: DeviceTier) = 4UL
 
     override fun write(value: DeviceTier, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class HangupReason {
+    
+    HUNG_UP,
+    DECLINED,
+    BUSY,
+    /**
+     * Video is refused in Conservation mode; a voice call may still work.
+     */
+    SAVING_BATTERY,
+    FAILED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeHangupReason: FfiConverterRustBuffer<HangupReason> {
+    override fun read(buf: ByteBuffer) = try {
+        HangupReason.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: HangupReason) = 4UL
+
+    override fun write(value: HangupReason, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -3032,6 +3332,38 @@ public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteA
         } else {
             buf.put(1)
             FfiConverterByteArray.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeCallSignal: FfiConverterRustBuffer<CallSignal?> {
+    override fun read(buf: ByteBuffer): CallSignal? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeCallSignal.read(buf)
+    }
+
+    override fun allocationSize(value: CallSignal?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeCallSignal.allocationSize(value)
+        }
+    }
+
+    override fun write(value: CallSignal?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeCallSignal.write(value, buf)
         }
     }
 }

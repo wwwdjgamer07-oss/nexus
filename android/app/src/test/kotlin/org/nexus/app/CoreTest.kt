@@ -1,9 +1,12 @@
 package org.nexus.app
 
 import java.io.File
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -24,6 +27,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.nexus.app.calls.CallMedia
+import org.nexus.app.calls.CallPhase
+import org.nexus.app.calls.Calls
+import org.nexus.app.calls.MediaBridge
+import org.nexus.app.calls.MediaState
 import org.nexus.app.core.Chat
 import org.nexus.app.core.DeviceReadings
 import org.nexus.app.core.MeshState
@@ -37,9 +45,11 @@ import org.nexus.app.core.ffi.Delivery
 import org.nexus.app.core.ffi.DeviceTier
 import org.nexus.app.core.ffi.PowerMode
 import org.nexus.app.core.searchChats
+import org.nexus.app.mesh.CallPath
 import org.nexus.app.mesh.Mesh
 import org.nexus.app.mesh.Pipe
 import org.nexus.app.mesh.SocketPipe
+import org.nexus.app.mesh.sameNetwork
 
 /** Runs the Kotlin repository against the real Rust core, built for this computer. */
 class CoreTest {
@@ -52,8 +62,34 @@ class CoreTest {
     @After
     fun stop() = scope.cancel()
 
-    private class Phone(val repo: NexusCoreRepository, val readings: MutableStateFlow<DeviceReadings>) {
+    private class Phone(val repo: NexusCoreRepository, val readings: MutableStateFlow<DeviceReadings>, scope: CoroutineScope) {
         val mesh = Mesh(repo)
+        @Volatile var media: FakeMedia? = null
+        val calls = Calls(scope, repo, mesh) { onState -> FakeMedia(onState).also { media = it } }
+        val call get() = calls.call
+    }
+
+    private class FakeMedia(val onState: (MediaState) -> Unit) : CallMedia {
+        @Volatile var path: CallPath? = null
+        @Volatile var port = 0
+        @Volatile var theirs = 0
+        @Volatile var remote = ""
+        @Volatile var closed = false
+        override suspend fun offer(restart: Boolean) = if (restart) "restart" else "offer"
+        override suspend fun answer(offer: String) = "answer".also { remote = offer }
+        override suspend fun accept(answer: String) { remote = answer }
+        override fun openPath(path: CallPath): Int {
+            this.path = path
+            theirs = 0
+            port = nextPort.incrementAndGet()
+            return port
+        }
+        override fun setPeerPort(port: Int) { theirs = port }
+        override fun setMuted(muted: Boolean) = Unit
+        override fun setCamera(on: Boolean) = on
+        override fun flipCamera() = Unit
+        override fun close() { closed = true }
+        companion object { val nextPort = AtomicInteger(1_000) }
     }
 
     /** Stands in for a radio. Packets are small, like Bluetooth's. */
@@ -79,7 +115,7 @@ class CoreTest {
         val readings = MutableStateFlow(phone)
         val repo = NexusCoreRepository(scope, readings) { profile -> Core.open(dir.path, ByteArray(32) { 7 }, profile, 0) }
         withTimeout(10_000) { repo.device.first { it != null } }
-        return Phone(repo, readings)
+        return Phone(repo, readings, scope)
     }
 
     /** Returns the pipe of [a]; closing it breaks the connection. */
@@ -181,6 +217,201 @@ class CoreTest {
         Unit
     }
 
+    /** A Wi-Fi link. Closing the socket breaks it. */
+    private fun connectWifi(a: Phone, b: Phone, radio: Radio = Radio.Lan): Socket {
+        val server = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+        val socket = Socket(server.inetAddress, server.localPort)
+        scope.launch { a.mesh.serve(SocketPipe(socket, radio, true)) }
+        scope.launch { b.mesh.serve(SocketPipe(server.accept(), radio, false)) }
+        return socket
+    }
+
+    private suspend fun wifiFriends(radio: Radio = Radio.Lan): Triple<Phone, Phone, Socket> {
+        val (alice, bob) = start() to start()
+        befriend(alice, bob)
+        val socket = connectWifi(alice, bob, radio)
+        for (phone in listOf(alice, bob)) phone.repo.chats.until { it.single().onWifi }
+        return Triple(alice, bob, socket)
+    }
+
+    private fun Phone.dial(video: Boolean = false) = calls.start(repo.chats.value.single().peerId!!, video)
+    private suspend fun Phone.phase(phase: CallPhase) = call.until { it?.phase == phase }!!
+
+    private suspend fun talk(from: Phone, to: Phone, video: Boolean = false) {
+        from.dial(video)
+        to.phase(CallPhase.Ringing)
+        to.calls.answer(video)
+        for (phone in listOf(from, to)) {
+            phone.phase(CallPhase.Connecting)
+            until { phone.media!!.theirs != 0 && phone.media!!.remote.isNotEmpty() }
+            phone.media!!.onState(MediaState.Connected)
+            phone.phase(CallPhase.Connected)
+        }
+        assertEquals(to.media!!.port, from.media!!.theirs)
+        assertEquals(from.media!!.port, to.media!!.theirs)
+    }
+
+    private suspend fun until(check: () -> Boolean) = withTimeout(10_000) { while (!check()) delay(20) }
+
+    @Test
+    fun callConnectsSwitchesCameraAndEnds() = runBlocking {
+        val (alice, bob) = wifiFriends()
+        talk(alice, bob)
+        assertEquals("Alice" to true, bob.call.value!!.name to bob.call.value!!.incoming)
+        assertEquals("offer" to "answer", bob.media!!.remote to alice.media!!.remote)
+        assertFalse(alice.call.value!!.remoteCamera)
+        bob.calls.setCamera(true)
+        alice.call.until { it!!.remoteCamera }
+        // The battery runs low: the camera goes off, the voice stays.
+        bob.readings.value = phone.copy(batteryPct = 10)
+        alice.call.until { !it!!.remoteCamera }
+        assertEquals(CallPhase.Connected, bob.call.value!!.phase)
+
+        val media = alice.media!!
+        alice.calls.hangUp()
+        assertEquals("Call ended", bob.phase(CallPhase.Ended).ended)
+        until { media.closed && bob.media!!.closed }
+        bob.call.until { it == null }
+        talk(bob, alice, video = true)
+        assertTrue(alice.call.value!!.camera && alice.call.value!!.remoteCamera)
+    }
+
+    @Test
+    fun callsAreRefusedForAReason() = runBlocking {
+        val (alice, bob) = wifiFriends()
+        alice.dial()
+        bob.phase(CallPhase.Ringing)
+        bob.calls.hangUp()
+        assertEquals("Declined", alice.phase(CallPhase.Ended).ended)
+
+        // Saving battery refuses video only.
+        bob.readings.value = phone.copy(batteryPct = 10)
+        withTimeout(10_000) { bob.repo.device.first { it!!.paused } }
+        bob.call.until { it == null }
+        alice.dial(video = true)
+        alice.call.until { it?.video == true && it.phase == CallPhase.Ended }
+        assertTrue(alice.call.value!!.ended!!.contains("saving battery"))
+        assertNull(bob.call.value)
+        talk(alice, bob)
+
+        // Carol calls Alice, who is talking to Bob.
+        val carol = start()
+        carol.repo.addContact(alice.repo.contactCode(), "Alice")
+        alice.repo.addContact(carol.repo.contactCode(), "Carol")
+        connectWifi(carol, alice)
+        carol.repo.chats.until { it.single().onWifi }
+        carol.dial()
+        assertEquals("Alice is on another call", carol.phase(CallPhase.Ended).ended)
+        assertEquals("Bob", alice.call.value!!.name)
+    }
+
+    @Test
+    fun callingEachOtherAtOnceMakesOneCall() = runBlocking {
+        val (alice, bob) = wifiFriends()
+        repeat(5) {
+            alice.dial()
+            bob.dial()
+            // Either they crossed and connect by themselves, or one was first and the other rings.
+            until { listOf(alice, bob).any { it.call.value?.phase in setOf(CallPhase.Connecting, CallPhase.Ringing) } }
+            delay(300)
+            for (phone in listOf(alice, bob)) if (phone.call.value?.phase == CallPhase.Ringing) phone.calls.answer(false)
+            alice.phase(CallPhase.Connecting)
+            bob.phase(CallPhase.Connecting)
+            assertEquals(alice.call.value!!.id, bob.call.value!!.id)
+            until { alice.media!!.theirs == bob.media!!.port && bob.media!!.theirs == alice.media!!.port }
+            alice.calls.hangUp()
+            bob.phase(CallPhase.Ended)
+            for (phone in listOf(alice, bob)) phone.call.until { it == null }
+        }
+    }
+
+    @Test
+    fun callSurvivesAChangeOfLink() = runBlocking {
+        val (alice, bob, first) = wifiFriends(Radio.WifiDirect)
+        talk(alice, bob)
+        val old = alice.media!!.path
+        alice.media!!.onState(MediaState.Interrupted)
+        alice.phase(CallPhase.Reconnecting)
+        first.close()
+        connectWifi(bob, alice)
+        until { alice.media!!.path !== old && alice.media!!.theirs == bob.media!!.port && bob.media!!.theirs == alice.media!!.port }
+        until { bob.media!!.remote == "restart" }
+        assertTrue(bob.mesh.isOpen(bob.media!!.path!!))
+        alice.media!!.onState(MediaState.Connected)
+        val since = bob.call.value!!.connectedAt
+        alice.phase(CallPhase.Connected)
+        assertEquals("the timer goes on", since, bob.call.value!!.connectedAt)
+    }
+
+    /** A phone that lost Wi-Fi is back before the other one notices. */
+    @Test
+    fun newWifiLinkReplacesADeadOne() = runBlocking {
+        val (alice, bob, first) = wifiFriends()
+        talk(alice, bob)
+        val old = alice.media!!.path!!
+        connectWifi(bob, alice)
+        until { first.isClosed && alice.media!!.path !== old && bob.media!!.remote == "restart" }
+        until { alice.media!!.theirs == bob.media!!.port && bob.media!!.theirs == alice.media!!.port }
+        assertFalse(alice.mesh.isOpen(old))
+        assertEquals(1 to 1, alice.mesh.linkCount(Radio.Lan) to bob.mesh.linkCount(Radio.Lan))
+        assertEquals(CallPhase.Connected, alice.call.value!!.phase)
+    }
+
+    @Test
+    fun sameNetworkComparesOnlyThePrefix() {
+        fun same(a: String, b: String, prefix: Int) = sameNetwork(InetAddress.getByName(a).address, InetAddress.getByName(b).address, prefix)
+        assertTrue(same("192.168.1.5", "192.168.1.200", 24))
+        assertFalse(same("192.168.1.5", "192.168.49.1", 24))
+        assertTrue(same("10.0.130.1", "10.0.255.1", 17))
+        assertFalse(same("10.0.130.1", "10.0.1.1", 17))
+        assertFalse(same("10.0.0.1", "fe80::1", 8))
+    }
+
+    @Test
+    fun noCallsOverBluetooth() = runBlocking {
+        val (alice, bob) = start() to start()
+        befriend(alice, bob)
+        connect(alice, bob)
+        alice.repo.chats.until { it.single().route == Route.Direct }
+        assertFalse(alice.repo.chats.value.single().onWifi)
+        alice.dial()
+        assertEquals("No direct Wi-Fi link", alice.phase(CallPhase.Ended).ended)
+        assertNull(bob.call.value)
+    }
+
+    @Test
+    fun bridgeCarriesMediaBothWaysAndDropsStrangers() {
+        val home = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
+        val path = CallPath(null, home, home)
+        fun DatagramSocket.text(): String {
+            val packet = DatagramPacket(ByteArray(100), 100)
+            receive(packet)
+            return String(packet.data, 0, packet.length)
+        }
+        fun DatagramSocket.send(text: String, port: Int) = send(DatagramPacket(text.toByteArray(), text.length, home, port))
+        val (rtcA, rtcB, stranger) = List(3) { DatagramSocket(0, home).apply { soTimeout = 5_000 } }
+        MediaBridge().use { a ->
+            MediaBridge().use { b ->
+                a.webRtcPort = rtcA.localPort
+                b.webRtcPort = rtcB.localPort
+                fun link() {
+                    val (portA, portB) = a.open(path) to b.open(path)
+                    a.setPeerPort(portB)
+                    b.setPeerPort(portA)
+                    stranger.send("x", portA)
+                    stranger.send("x", a.port)
+                }
+                repeat(2) { // the second time after a change of link
+                    link()
+                    rtcA.send("hello $it", a.port)
+                    assertEquals("hello $it", rtcB.text())
+                    rtcB.send("hi $it", b.port)
+                    assertEquals("hi $it", rtcA.text())
+                }
+            }
+        }
+    }
+
     @Test
     fun batteryAndHeatSwitchConservationWhileRunning() = runBlocking {
         val phone = start()
@@ -238,7 +469,7 @@ class CoreTest {
     @Test
     fun searchCoversNamesAndMessagesNewestFirst() {
         fun chat(id: String, text: String, at: Long) =
-            Chat(id, id, Route.Direct, 0, listOf(Message("$id-1", false, text, at)))
+            Chat(id, id, Route.Direct, 0, listOf(Message("$id-1", false, text, at)), null, false)
         val chats = listOf(chat("ravi", "Signal is weak", 1), chat("meera", "The clinic opens at nine", 2))
         assertEquals(listOf("ravi"), searchChats(chats, " RAVI ").map { it.id })
         assertEquals(listOf("meera"), searchChats(chats, "clinic").map { it.id })

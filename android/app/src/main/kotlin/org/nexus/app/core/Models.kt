@@ -44,12 +44,17 @@ data class Chat(
     val route: Route,
     val unread: Int,
     val messages: List<Message>,
+    /** Null for a group. */
+    val peerId: String?,
+    /** Connected over Wi-Fi, which calls need. */
+    val onWifi: Boolean,
 )
 
 /** Fastest first. */
 enum class Radio(val label: String) {
     WifiAware("Wi-Fi Aware"),
     WifiDirect("Wi-Fi Direct"),
+    Lan("Same Wi-Fi network"),
     Ble("BLE"),
 }
 
@@ -58,6 +63,7 @@ enum class RadioState(val label: String) {
     Searching("Searching"),
     Paused("Paused"),
     Unavailable("Turned off"),
+    NoNetwork("Not connected"),
     Unsupported("Not supported"),
     NoPermission("Not allowed"),
 }

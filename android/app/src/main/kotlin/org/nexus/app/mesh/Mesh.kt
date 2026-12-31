@@ -1,5 +1,6 @@
 package org.nexus.app.mesh
 
+import android.net.Network
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -19,8 +20,11 @@ import org.nexus.app.core.Neighbour
 import org.nexus.app.core.NexusCoreRepository
 import org.nexus.app.core.Radio
 import org.nexus.app.core.RadioState
+import org.nexus.app.core.ffi.CallSignal
+import org.nexus.app.core.ffi.CoreException
 import org.nexus.app.core.ffi.Link
 import java.io.IOException
+import java.net.InetAddress
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -34,6 +38,11 @@ private val TICK = 30.seconds
 /** Peers say hello every 5 minutes, so two missed ones mean the link is dead. */
 private val IDLE_TIMEOUT = 11.minutes
 
+/** Where call media can go: the two ends of one Wi-Fi link. [network] is null if the usual route is right. */
+class CallPath(val network: Network?, val local: InetAddress, val remote: InetAddress)
+
+class CallMessage(val peerId: String, val signal: CallSignal, val path: CallPath)
+
 /** An ordered, reliable connection to one device. Closing [packets] ends it. */
 interface Pipe {
     val radio: Radio
@@ -44,6 +53,9 @@ interface Pipe {
     val packets: ReceiveChannel<ByteArray>
     val rssi: StateFlow<Int?>
 
+    /** Null if this radio is too slow for calls. */
+    val callPath: CallPath? get() = null
+
     /** Returns once the next packet may be sent. */
     suspend fun send(packet: ByteArray)
     fun close()
@@ -51,28 +63,55 @@ interface Pipe {
 
 /** Runs every connection, whichever radio it came from. The protocol itself is in Rust. */
 class Mesh(private val core: NexusCoreRepository) {
-    private class Entry(val link: Link, val peerId: String, val radio: Radio, var rssi: Int?, var relaysFor: Set<String> = emptySet())
+    private class Entry(val link: Link, val peerId: String, val pipe: Pipe, var relaysFor: Set<String> = emptySet()) {
+        val radio get() = pipe.radio
+        val callPath get() = pipe.callPath
+    }
 
     private val entries = mutableListOf<Entry>() // guarded by itself
 
     /** Connections being set up count too, so a burst cannot exceed the limit. */
     // shortcut: first come, first served, give contacts priority if strangers fill the slots
-    private val running = MutableStateFlow(0)
+    private val running = MutableStateFlow<Map<Radio, Int>>(emptyMap())
 
-    val hasRoom get() = running.value < maxOf(2, core.device.value?.limits?.maxConcurrentTransfers?.toInt() ?: 2)
+    /** Signals from contacts. If nobody reads them, links wait. */
+    val calls = Channel<CallMessage>(16)
+
+    /** Counted per radio: one device can be linked over several, and Bluetooth must not keep Wi-Fi out. */
+    fun hasRoom(radio: Radio) = (running.value[radio] ?: 0) < maxOf(2, core.device.value?.limits?.maxConcurrentTransfers?.toInt() ?: 2)
 
     fun isLinked(peerId: String, radio: Radio) = synchronized(entries) { entries.any { it.peerId == peerId && it.radio == radio } }
 
     fun linkCount(radio: Radio) = synchronized(entries) { entries.count { it.radio == radio } }
+
+    /** The fastest Wi-Fi link to this contact. */
+    fun callPath(peerId: String) = synchronized(entries) {
+        entries.filter { it.peerId == peerId && it.callPath != null }.minByOrNull { it.radio }?.callPath
+    }
+
+    fun isOpen(path: CallPath) = synchronized(entries) { entries.any { it.callPath === path } }
+
+    /** False if the link is gone. */
+    fun sendCall(path: CallPath, signal: CallSignal): Boolean = synchronized(entries) {
+        val entry = entries.find { it.callPath === path } ?: return false
+        try {
+            entry.link.sendCall(signal)
+        } catch (e: CoreException) {
+            Log.w(TAG, "Call signal not sent: ${e.message}")
+            return false
+        }
+        core.outgoing.update { it + 1 }
+        true
+    }
 
     fun setState(radio: Radio, state: RadioState) = core.radios.update { it + (radio to state) }
 
     /** Serves one connection until it ends, then closes it. */
     suspend fun serve(pipe: Pipe, onPeer: (String) -> Unit = {}) {
         var link: Link? = null
-        running.update { it + 1 }
+        running.update { it + (pipe.radio to (it[pipe.radio] ?: 0) + 1) }
         try {
-            link = core.openLink(pipe.initiator, pipe.maxPacket)
+            link = core.openLink(pipe.initiator, pipe.maxPacket, pipe.callPath != null)
             withContext(Dispatchers.IO) { exchange(pipe, link, onPeer) }
         } catch (e: CancellationException) {
             throw e
@@ -80,9 +119,10 @@ class Mesh(private val core: NexusCoreRepository) {
             // Normal when people walk away. No identities in the log.
             Log.i(TAG, "${pipe.radio} link ended: ${e.message ?: e}")
         } finally {
-            running.update { it - 1 }
+            running.update { it + (pipe.radio to it.getValue(pipe.radio) - 1) }
             if (link != null) synchronized(entries) { entries.removeAll { it.link === link } }
             publish()
+            linkChanges.update { it + 1 }
             pipe.close()
             link?.close()
         }
@@ -104,7 +144,6 @@ class Mesh(private val core: NexusCoreRepository) {
         launch {
             pipe.rssi.filterNotNull().collect { dbm ->
                 link.setRssi(dbm.toShort())
-                synchronized(entries) { entries.find { it.link === link }?.rssi = dbm }
                 publish()
             }
         }
@@ -117,8 +156,11 @@ class Mesh(private val core: NexusCoreRepository) {
                 known = true
                 handshakeLimit.cancel()
                 onPeer(peerId)
-                if (!add(Entry(link, peerId, pipe.radio, pipe.rssi.value))) break
+                if (!add(Entry(link, peerId, pipe))) break
             }
+            val call = update.call
+            val path = pipe.callPath
+            if (call != null && path != null && peerId != null) calls.send(CallMessage(peerId, call, path))
             if (update.changed) {
                 val relaysFor = link.relaysFor(System.currentTimeMillis()).toSet()
                 synchronized(entries) { entries.find { it.link === link }?.relaysFor = relaysFor }
@@ -132,13 +174,23 @@ class Mesh(private val core: NexusCoreRepository) {
 
     /** False if this device is already connected over the same radio. */
     private fun add(entry: Entry): Boolean {
-        synchronized(entries) {
-            if (isLinked(entry.peerId, entry.radio)) return false
+        val old = synchronized(entries) {
+            val old = entries.find { it.peerId == entry.peerId && it.radio == entry.radio }
+            // A phone that lost Wi-Fi comes back long before TCP notices that the old link is dead.
+            // Bluetooth notices by itself.
+            if (old != null && entry.callPath == null) return false
+            entries.remove(old)
             entries += entry
+            old
         }
+        old?.pipe?.close()
         publish()
+        linkChanges.update { it + 1 }
         return true
     }
+
+    /** Changes whenever a link comes or goes, even if the same devices stay connected. */
+    val linkChanges = MutableStateFlow(0)
 
     private fun publish() = synchronized(entries) {
         val byPeer = entries.groupBy { it.peerId }
@@ -146,7 +198,7 @@ class Mesh(private val core: NexusCoreRepository) {
             // Radios are listed fastest first. Only that one carries messages.
             val best = links.minBy { it.radio }
             links.forEach { it.link.setCarriesMessages(it === best) }
-            Neighbour(peerId, links.map { it.radio }.sorted(), links.firstNotNullOfOrNull { it.rssi }, best.relaysFor)
+            Neighbour(peerId, links.map { it.radio }.sorted(), links.firstNotNullOfOrNull { it.pipe.rssi.value }, best.relaysFor)
         }
     }
 }

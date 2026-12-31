@@ -97,7 +97,7 @@ fun DeviceBadge(device: Device) =
 @Composable
 fun ConservationBanner(device: Device, modifier: Modifier = Modifier) {
     val reason = if (device.readings.throttled) "phone is hot" else "${device.readings.batteryPct}% battery"
-    Notice("Conservation mode, $reason", "Messages still send, but finding devices takes longer. Wi-Fi links and Community AI are paused.", modifier)
+    Notice("Conservation mode, $reason", "Messages still send, but finding devices takes longer. Wi-Fi Direct, Wi-Fi Aware and Community AI are paused.", modifier)
 }
 
 @Composable

@@ -209,7 +209,7 @@ class BleRadio(private val context: Context, private val mesh: Mesh, private val
         val peer = seen.getOrPut(theirs, ::Seen)
         val linked = peer.peerId?.let { mesh.isLinked(it, Radio.Ble) } == true
         val ours = token
-        if (peer.busy || linked || !mesh.hasRoom || System.currentTimeMillis() < peer.retryAt) return
+        if (peer.busy || linked || !mesh.hasRoom(Radio.Ble) || System.currentTimeMillis() < peer.retryAt) return
         if (ours != null && ours >= theirs) return
         peer.busy = true
         links.launch {
@@ -444,7 +444,7 @@ class BleRadio(private val context: Context, private val mesh: Mesh, private val
             preparedWrite: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray,
         ) {
             val on = value.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
-            val accept = !on || mesh.hasRoom
+            val accept = !on || mesh.hasRoom(Radio.Ble)
             if (responseNeeded) {
                 gatt?.sendResponse(device, requestId, if (accept) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE, 0, null)
             }
@@ -526,8 +526,8 @@ private fun check(ok: Boolean, what: String) {
     if (!ok) throw IOException("$what refused")
 }
 
-/** For cleaning up: Android throws if Bluetooth was switched off meanwhile. */
-private inline fun quietly(action: () -> Unit) {
+/** For cleaning up: Android throws if the radio was switched off meanwhile. */
+internal inline fun quietly(action: () -> Unit) {
     try {
         action()
     } catch (_: Exception) {

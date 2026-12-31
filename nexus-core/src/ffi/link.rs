@@ -36,6 +36,14 @@ const HELLO: u8 = 1;
 const BEACON: u8 = 2;
 const MESSAGE: u8 = 3;
 const ACK: u8 = 4;
+/// Call frames: type, call ID, then the content.
+const CALL_OFFER: u8 = 5;
+const CALL_ANSWER: u8 = 6;
+const CALL_CANDIDATE: u8 = 7;
+const CALL_HANGUP: u8 = 8;
+const CALL_CAMERA: u8 = 9;
+/// An offer with audio and video is about 5 kB.
+const MAX_SDP: usize = 16 * 1024;
 /// Type, outbox ID, remaining lifetime, recipient.
 const MESSAGE_HEADER: usize = 1 + 8 + 4 + 32;
 const MAX_ENVELOPE: usize = Session::MAX_PLAINTEXT - MESSAGE_HEADER;
@@ -51,12 +59,114 @@ enum Outcome {
     Refused,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum HangupReason {
+    HungUp = 0,
+    Declined = 1,
+    Busy = 2,
+    /// Video is refused in Conservation mode; a voice call may still work.
+    SavingBattery = 3,
+    Failed = 4,
+}
+
+/// Sets up a call between two contacts. Only sent over a direct Wi-Fi link, never relayed.
+/// The media keys are tied to the SDP, so the link's encryption vouches for them too.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum CallSignal {
+    Offer {
+        call_id: i64,
+        video: bool,
+        sdp: String,
+    },
+    Answer {
+        call_id: i64,
+        sdp: String,
+    },
+    /// The sender's UDP port on this link. The address is the link's own, so it is never sent.
+    IceCandidate {
+        call_id: i64,
+        port: u16,
+    },
+    Hangup {
+        call_id: i64,
+        reason: HangupReason,
+    },
+    Camera {
+        call_id: i64,
+        on: bool,
+    },
+}
+
+impl CallSignal {
+    fn to_frame(&self) -> Vec<u8> {
+        let (kind, id, content) = match self {
+            Self::Offer {
+                call_id,
+                video,
+                sdp,
+            } => (
+                CALL_OFFER,
+                call_id,
+                [&[u8::from(*video)], sdp.as_bytes()].concat(),
+            ),
+            Self::Answer { call_id, sdp } => (CALL_ANSWER, call_id, sdp.clone().into_bytes()),
+            Self::IceCandidate { call_id, port } => {
+                (CALL_CANDIDATE, call_id, port.to_be_bytes().to_vec())
+            }
+            Self::Hangup { call_id, reason } => (CALL_HANGUP, call_id, vec![*reason as u8]),
+            Self::Camera { call_id, on } => (CALL_CAMERA, call_id, vec![u8::from(*on)]),
+        };
+        [&[kind][..], &id.to_be_bytes(), &content].concat()
+    }
+
+    fn from_frame(kind: u8, mut r: Reader) -> Result<Self> {
+        let call_id = i64::from_be_bytes(r.take()?);
+        let signal = match kind {
+            CALL_OFFER => Self::Offer {
+                call_id,
+                video: r.u8()? == 1,
+                sdp: r.sdp()?,
+            },
+            CALL_ANSWER => Self::Answer {
+                call_id,
+                sdp: r.sdp()?,
+            },
+            CALL_CANDIDATE => Self::IceCandidate {
+                call_id,
+                port: match u16::from_be_bytes(r.take()?) {
+                    0 => return Err(CoreError::Protocol),
+                    port => port,
+                },
+            },
+            CALL_HANGUP => Self::Hangup {
+                call_id,
+                reason: match r.u8()? {
+                    1 => HangupReason::Declined,
+                    2 => HangupReason::Busy,
+                    3 => HangupReason::SavingBattery,
+                    4 => HangupReason::Failed,
+                    _ => HangupReason::HungUp,
+                },
+            },
+            CALL_CAMERA => Self::Camera {
+                call_id,
+                on: r.u8()? == 1,
+            },
+            _ => return Err(CoreError::Protocol),
+        };
+        r.end()?;
+        Ok(signal)
+    }
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct LinkUpdate {
     /// Proven identity of the other side, once the handshake is done.
     pub peer_id: Option<String>,
     /// Chats, queues or routes changed.
     pub changed: bool,
+    /// From a contact, over direct Wi-Fi.
+    pub call: Option<CallSignal>,
 }
 
 enum Phase {
@@ -82,11 +192,14 @@ struct State {
     offered: HashSet<i64>,
     /// Outbox ID, recipient and time of the message waiting for its ACK.
     in_flight: Option<(i64, PeerId, i64)>,
+    /// Received with the current packet.
+    call: Option<CallSignal>,
 }
 
 #[derive(uniffi::Object)]
 pub struct Link {
     core: Arc<Core>,
+    direct_wifi: bool,
     state: Mutex<State>,
 }
 
@@ -104,7 +217,11 @@ impl Link {
             Phase::Open(session) => Some(to_hex(&session.remote())),
             _ => None,
         };
-        Ok(LinkUpdate { peer_id, changed })
+        Ok(LinkUpdate {
+            peer_id,
+            changed,
+            call: state.call.take(),
+        })
     }
 
     /// Next packet to send, or `None` for now. Ask again after sending one, after
@@ -135,6 +252,21 @@ impl Link {
             .collect()
     }
 
+    /// Queues a call signal; [`Self::next_packet`] sends it ahead of messages.
+    pub fn send_call(&self, signal: CallSignal) -> Result<()> {
+        let mut state = lock(&self.state);
+        if !self.direct_wifi || !matches!(state.phase, Phase::Open(_)) {
+            return Err(CoreError::NoCallLink);
+        }
+        if let CallSignal::Offer { sdp, .. } | CallSignal::Answer { sdp, .. } = &signal
+            && (sdp.is_empty() || sdp.len() > MAX_SDP)
+        {
+            return Err(CoreError::InvalidMessage);
+        }
+        state.frames.push_back(signal.to_frame());
+        Ok(())
+    }
+
     pub fn set_rssi(&self, dbm: i16) {
         lock(&self.state).rssi_dbm = dbm;
     }
@@ -146,7 +278,12 @@ impl Link {
 }
 
 impl Link {
-    pub(super) fn open(core: Arc<Core>, initiator: bool, max_packet: u32) -> Result<Arc<Self>> {
+    pub(super) fn open(
+        core: Arc<Core>,
+        initiator: bool,
+        max_packet: u32,
+        direct_wifi: bool,
+    ) -> Result<Arc<Self>> {
         let mut state = State {
             phase: Phase::Broken,
             max_part: max_packet.clamp(MIN_PACKET, MAX_NOISE as u32) as usize - 1,
@@ -161,6 +298,7 @@ impl Link {
             carries_messages: true,
             offered: HashSet::new(),
             in_flight: None,
+            call: None,
         };
         let handshake = if initiator {
             let mut handshake = Handshake::initiator(&core.identity)?;
@@ -172,6 +310,7 @@ impl Link {
         state.phase = Phase::Handshake(Box::new(handshake));
         Ok(Arc::new(Self {
             core,
+            direct_wifi,
             state: Mutex::new(state),
         }))
     }
@@ -297,6 +436,13 @@ impl Link {
                 }
                 self.settle(id, outcome, dest == *peer, now)?;
                 Ok(true)
+            }
+            kind @ CALL_OFFER..=CALL_CAMERA => {
+                // Strangers may relay for us, but must not make the phone ring.
+                if self.direct_wifi && lock(&self.core.private).is_trusted(peer)? {
+                    state.call = Some(CallSignal::from_frame(kind, r)?);
+                }
+                Ok(false)
             }
             // A newer version may add frames; old ones ignore them.
             _ => Ok(false),
@@ -495,6 +641,15 @@ impl Reader<'_> {
         Ok(self.take::<1>()?[0])
     }
 
+    /// The rest of the frame.
+    fn sdp(&mut self) -> Result<String> {
+        let sdp = std::mem::take(&mut self.0);
+        if sdp.is_empty() || sdp.len() > MAX_SDP {
+            return Err(CoreError::Protocol);
+        }
+        String::from_utf8(sdp.to_vec()).map_err(|_| CoreError::Protocol)
+    }
+
     fn end(&self) -> Result<()> {
         if self.0.is_empty() {
             Ok(())
@@ -515,8 +670,8 @@ mod tests {
 
     fn connect(a: &Arc<Core>, b: &Arc<Core>, max_packet: u32) -> (Arc<Link>, Arc<Link>) {
         (
-            a.clone().open_link(true, max_packet).unwrap(),
-            b.clone().open_link(false, max_packet).unwrap(),
+            a.clone().open_link(true, max_packet, true).unwrap(),
+            b.clone().open_link(false, max_packet, true).unwrap(),
         )
     }
 
@@ -593,6 +748,83 @@ mod tests {
         run(&la, &lb, MINUTE);
         assert_eq!(only_message(&a, MINUTE).delivery, Delivery::Delivered);
         only_message(&b, MINUTE);
+    }
+
+    #[test]
+    fn call_signals_cross_between_contacts_on_wifi_only() {
+        fn calls(from: &Link, to: &Link) -> Vec<CallSignal> {
+            let mut got = Vec::new();
+            while let Some(packet) = from.next_packet(0).unwrap() {
+                got.extend(to.receive(packet, 0).unwrap().call);
+            }
+            got
+        }
+        let (a, b) = (open(&dir("k-a")), open(&dir("k-b")));
+        let call_id = i64::MIN + 7;
+        let signals = [
+            CallSignal::Offer {
+                call_id,
+                video: true,
+                sdp: "v=0\r\n".repeat(900),
+            },
+            CallSignal::Answer {
+                call_id,
+                sdp: "v=0".into(),
+            },
+            CallSignal::IceCandidate {
+                call_id,
+                port: 65_535,
+            },
+            CallSignal::Hangup {
+                call_id,
+                reason: HangupReason::SavingBattery,
+            },
+            CallSignal::Camera { call_id, on: true },
+        ];
+        let (la, lb) = connect(&a, &b, 500);
+        let early = la.send_call(signals[1].clone());
+        assert!(matches!(early, Err(CoreError::NoCallLink)));
+        run(&la, &lb, 0);
+
+        // B has not added A yet.
+        la.send_call(signals[0].clone()).unwrap();
+        assert!(calls(&la, &lb).is_empty());
+        befriend(&a, &b);
+        for signal in &signals {
+            la.send_call(signal.clone()).unwrap();
+        }
+        assert_eq!(calls(&la, &lb), signals);
+        let long = CallSignal::Answer {
+            call_id,
+            sdp: "x".repeat(MAX_SDP + 1),
+        };
+        assert!(la.send_call(long).is_err());
+
+        // Over Bluetooth neither side takes part, even if the other tries.
+        let la = a.clone().open_link(true, 500, true).unwrap();
+        let lb = b.clone().open_link(false, 500, false).unwrap();
+        run(&la, &lb, 0);
+        assert!(lb.send_call(signals[1].clone()).is_err());
+        la.send_call(signals[0].clone()).unwrap();
+        assert!(calls(&la, &lb).is_empty());
+    }
+
+    #[test]
+    fn malformed_call_frames_are_refused() {
+        let id = [0; 8];
+        for (kind, content) in [
+            (CALL_OFFER, vec![]),
+            (CALL_OFFER, vec![1]),
+            (CALL_OFFER, vec![1, 0xff]),
+            (CALL_ANSWER, vec![b'x'; MAX_SDP + 1]),
+            (CALL_CANDIDATE, vec![0, 0]),
+            (CALL_CANDIDATE, vec![1]),
+            (CALL_HANGUP, vec![]),
+            (CALL_CAMERA, vec![1, 1]),
+        ] {
+            let frame = [&id[..], &content].concat();
+            assert!(CallSignal::from_frame(kind, Reader(&frame)).is_err());
+        }
     }
 
     #[test]
@@ -682,7 +914,7 @@ mod tests {
     fn broken_or_hostile_links_die() {
         let (a, b) = (open(&dir("h-a")), open(&dir("h-b")));
         for bad in [vec![], vec![1], vec![1; 40], vec![0; 600]] {
-            let link = a.clone().open_link(false, 500).unwrap();
+            let link = a.clone().open_link(false, 500, true).unwrap();
             assert!(link.receive(bad, 0).is_err());
             assert!(link.next_packet(0).is_err());
         }
@@ -727,7 +959,7 @@ mod tests {
             .candidates(&[0; 32], u64::from(u32::MAX), 0)
             .unwrap()[0]
             .id;
-        let link = a.clone().open_link(true, 500).unwrap();
+        let link = a.clone().open_link(true, 500, true).unwrap();
         link.settle(id, Outcome::Delivered as u8, false, 0).unwrap();
         assert_eq!(only_message(&a, 0).delivery, Delivery::Sent);
         assert_eq!(a.status(0).unwrap().counts.queued_messages, 1);
@@ -741,7 +973,7 @@ mod tests {
         let small =
             crate::device::DeviceProfile::new(8_000, 40, 8, false, false, PowerMode::Balanced);
         a.set_profile(small, 0).unwrap();
-        let link = a.clone().open_link(true, 500).unwrap();
+        let link = a.clone().open_link(true, 500, true).unwrap();
         for n in 0..200_u32 {
             let mut junk = vec![0; 60_000];
             junk[..4].copy_from_slice(&n.to_be_bytes());

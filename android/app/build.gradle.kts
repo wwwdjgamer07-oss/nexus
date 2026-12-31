@@ -108,6 +108,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     // Calls the Rust library; the generated bindings require it.
     implementation("net.java.dev.jna:jna:5.19.1@aar")
+    // Voice and video calls. Current Chromium code, and no other libraries come with it.
+    implementation("io.github.webrtc-sdk:android:150.7871.10")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
     testImplementation("net.java.dev.jna:jna:5.19.1")

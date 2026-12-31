@@ -28,10 +28,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.nexus.app.R
+import org.nexus.app.calls.Call
+import org.nexus.app.calls.WebRtcMedia
 import org.nexus.app.core.ChatsViewModel
 import org.nexus.app.core.CommunityAiViewModel
 import org.nexus.app.core.CoreRepository
@@ -39,6 +42,8 @@ import org.nexus.app.core.Device
 import org.nexus.app.core.DeviceViewModel
 import org.nexus.app.core.MeshViewModel
 import org.nexus.app.ui.ai.CommunityAiScreen
+import org.nexus.app.ui.calls.CallActions
+import org.nexus.app.ui.calls.CallScreen
 import org.nexus.app.ui.chats.ChatsScreen
 import org.nexus.app.ui.chats.ConversationScreen
 import org.nexus.app.ui.mesh.MeshScreen
@@ -54,7 +59,17 @@ private enum class Tab(val label: String, @DrawableRes val icon: Int) {
 
 /** Four tabs plus one conversation on top, so a navigation library is not needed yet. */
 @Composable
-fun NexusApp(core: CoreRepository, deviceVm: DeviceViewModel, mesh: MeshSwitch, onMesh: (Boolean) -> Unit, theme: NexusTheme, onTheme: (NexusTheme) -> Unit) {
+fun NexusApp(
+    core: CoreRepository,
+    deviceVm: DeviceViewModel,
+    mesh: MeshSwitch,
+    onMesh: (Boolean) -> Unit,
+    call: Call?,
+    media: () -> WebRtcMedia?,
+    callActions: CallActions,
+    theme: NexusTheme,
+    onTheme: (NexusTheme) -> Unit,
+) {
     val chatsVm = viewModel { ChatsViewModel(core) }
     val device by deviceVm.device.collectAsStateWithLifecycle()
     val chats by chatsVm.chats.collectAsStateWithLifecycle()
@@ -74,6 +89,8 @@ fun NexusApp(core: CoreRepository, deviceVm: DeviceViewModel, mesh: MeshSwitch, 
 
     AnimatedContent(
         openChat,
+        // Still there under the call screen, but not for screen readers.
+        if (call != null) Modifier.clearAndSetSemantics {} else Modifier,
         transitionSpec = {
             val direction = if (targetState != null) 1 else -1
             (slideInHorizontally { direction * it / 4 } + fadeIn()) togetherWith (slideOutHorizontally { -direction * it / 4 } + fadeOut())
@@ -88,11 +105,14 @@ fun NexusApp(core: CoreRepository, deviceVm: DeviceViewModel, mesh: MeshSwitch, 
                 chat,
                 onBack = { openChat = null },
                 onSend = { chatsVm.send(chat.id, it) },
+                saving = device?.paused == true,
+                onCall = { video -> chat.peerId?.let { callActions.start(it, video) } },
             )
         } else {
             device?.let { Tabs(core, mesh, onMesh, tab, { tab = it }, chats.count { c -> c.unread > 0 }, it, deviceVm, chatsVm, theme, onTheme) { c -> openChat = c } }
         }
     }
+    if (call != null) CallScreen(call, media, device?.paused == true, callActions)
 }
 
 @Composable

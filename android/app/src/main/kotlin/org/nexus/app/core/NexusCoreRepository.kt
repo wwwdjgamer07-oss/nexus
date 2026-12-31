@@ -99,9 +99,9 @@ class NexusCoreRepository(
     }
 
     /** Waits until storage is open. The caller closes the link. */
-    suspend fun openLink(initiator: Boolean, maxPacket: Int): Link {
+    suspend fun openLink(initiator: Boolean, maxPacket: Int, directWifi: Boolean): Link {
         device.first { it != null }
-        return withContext(dispatcher) { opened().openLink(initiator, maxPacket.toUInt()) }
+        return withContext(dispatcher) { opened().openLink(initiator, maxPacket.toUInt(), directWifi) }
     }
 
     /** Messages or routes came in over the mesh. */
@@ -149,15 +149,16 @@ class NexusCoreRepository(
                 chat.peerId in relayed -> Route.Relayed
                 else -> Route.Queued
             }
-            chat.toChat(route)
+            chat.toChat(route, near[chat.peerId])
         }
         mesh.value = status.toMesh(near, relayed, radios.value)
     }
 }
 
-private fun ChatRecord.toChat(route: Route) = Chat(
+private fun ChatRecord.toChat(route: Route, link: Neighbour?) = Chat(
     id, name, route, unread.toInt(),
     messages.map { Message(it.id, it.mine, it.text, it.sentAt, it.delivery) },
+    peerId, link?.radios.orEmpty().any { it != Radio.Ble },
 )
 
 private fun StatusRecord.toMesh(near: Map<String, Neighbour>, relayed: Set<String>, radios: Map<Radio, RadioState>) = MeshState(
