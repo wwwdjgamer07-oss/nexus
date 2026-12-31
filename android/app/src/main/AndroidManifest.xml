@@ -3,6 +3,7 @@
 
     <!-- No backup: a restored private.db is useless without the Keystore key of the old phone. -->
     <application
+        android:name=".NexusApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"

@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use crate::crypto::PeerId;
 use crate::db::{DbError, PrivateDb, Result, Route, SharedDb};
+use crate::device::LOW_BATTERY_PCT;
 
 // RFC 6693 figure 3 defaults.
 const P_ENCOUNTER_MAX: f64 = 0.7;
@@ -18,8 +19,6 @@ const AGING_UNIT_MS: f64 = 60_000.0;
 
 /// Peers can invent destinations, so the table is bounded.
 const MAX_ROUTES: usize = 4_096;
-/// Same threshold as Conservation mode.
-const MIN_RELAY_BATTERY_PCT: u8 = 15;
 
 /// What a connected peer reports about itself, plus the signal measured here.
 #[derive(Debug, Clone, Copy)]
@@ -150,7 +149,7 @@ impl RoutingTable {
         if peer == dest {
             return true;
         }
-        status.battery_pct >= MIN_RELAY_BATTERY_PCT
+        status.battery_pct >= LOW_BATTERY_PCT
             && (P_FIRST_THRESHOLD..=1.0).contains(&peer_p)
             && peer_p * status.quality(payload_bytes) > self.predictability(dest)
     }

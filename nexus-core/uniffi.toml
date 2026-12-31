@@ -1,0 +1,6 @@
+[bindings.kotlin]
+package_name = "org.nexus.app.core.ffi"
+cdylib_name = "nexus_core"
+generate_immutable_records = true
+# minSdk is 26.
+java_8_compatible = true

@@ -26,6 +26,8 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,10 +41,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import org.nexus.app.R
-import org.nexus.app.core.DeviceProfile
-import org.nexus.app.core.PowerMode
+import org.nexus.app.core.Device
 import org.nexus.app.core.Route
+import org.nexus.app.core.ffi.DeviceTier
+import org.nexus.app.core.ffi.PowerMode
 import org.nexus.app.ui.theme.palette
 
 @Composable
@@ -73,18 +77,26 @@ fun RoutePill(route: Route, hops: Int) = when (route) {
 
 val PowerMode.label
     get() = when (this) {
-        PowerMode.Conservation -> "Conservation"
-        PowerMode.Balanced -> "Balanced"
-        PowerMode.HighPerf -> "High performance"
+        PowerMode.CONSERVATION -> "Conservation"
+        PowerMode.BALANCED -> "Balanced"
+        PowerMode.HIGH_PERF -> "High performance"
+    }
+
+val DeviceTier.label
+    get() = when (this) {
+        DeviceTier.LOW -> "Low"
+        DeviceTier.MID -> "Mid"
+        DeviceTier.HIGH -> "High"
     }
 
 @Composable
-fun DeviceBadge(device: DeviceProfile) =
-    Pill("${device.tier} · ${device.powerMode.label}", R.drawable.ic_battery, warn = device.paused)
+fun DeviceBadge(device: Device) =
+    Pill("${device.profile.deviceTier.label} · ${device.profile.powerMode.label}", R.drawable.ic_battery, warn = device.paused)
 
 @Composable
-fun ConservationBanner(batteryPct: Int, modifier: Modifier = Modifier) {
-    Notice("Conservation mode, $batteryPct% battery", "Messages still send. Community AI and background sync are paused.", modifier)
+fun ConservationBanner(device: Device, modifier: Modifier = Modifier) {
+    val reason = if (device.readings.throttled) "phone is hot" else "${device.readings.batteryPct}% battery"
+    Notice("Conservation mode, $reason", "Messages still send. Community AI and background sync are paused.", modifier)
 }
 
 @Composable
@@ -135,31 +147,39 @@ fun Fact(label: String, value: String) {
     }
 }
 
-/** Rounded text field with a send button; the text survives rotation. */
+// Always fits the core's 64 KiB message limit: a UTF-16 unit takes at most 3 bytes.
+private const val MAX_CHARS = 20_000
+
+/** Rounded text field with a send button. The text stays until [onSend] returns true. */
 @Composable
 fun Composer(
     hint: String,
-    onSend: (String) -> Unit,
+    onSend: suspend (String) -> Boolean,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    leading: (@Composable () -> Unit)? = null,
 ) {
     var text by rememberSaveable { mutableStateOf("") }
-    val canSend = enabled && text.isNotBlank()
+    val scope = rememberCoroutineScope()
+    var sending by remember { mutableStateOf(false) }
+    val canSend = enabled && !sending && text.isNotBlank()
     fun submit() {
         if (canSend) {
-            onSend(text)
-            text = ""
+            sending = true
+            scope.launch {
+                val sent = text
+                // Keep anything typed while this was being saved.
+                if (onSend(sent)) text = text.removePrefix(sent)
+                sending = false
+            }
         }
     }
     Row(modifier.fillMaxWidth().padding(8.dp), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
         TextField(
             value = text,
-            onValueChange = { text = it },
+            onValueChange = { text = it.take(MAX_CHARS) },
             modifier = Modifier.weight(1f),
             enabled = enabled,
             placeholder = { Text(hint) },
-            leadingIcon = leading,
             maxLines = 5,
             shape = RoundedCornerShape(24.dp),
             keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),

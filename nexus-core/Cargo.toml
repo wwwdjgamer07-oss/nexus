@@ -3,6 +3,18 @@ name = "nexus-core"
 version = "0.1.0"
 edition = "2024"
 
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Host tool that writes the Kotlin bindings. Not part of the app.
+bindgen = ["uniffi/cli"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
 [dependencies]
 chacha20poly1305 = "0.11"
 ed25519-dalek = "3"
@@ -14,5 +26,6 @@ serde = { version = "1", features = ["derive"] }
 sha2 = "0.11"
 snow = "0.10"
 thiserror = "2"
+uniffi = "0.33"
 x25519-dalek = { version = "3.0.0", features = ["static_secrets", "zeroize"] }
 zeroize = "1"

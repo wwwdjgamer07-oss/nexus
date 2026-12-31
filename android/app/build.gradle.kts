@@ -1,25 +1,100 @@
+import org.gradle.process.ExecOperations
+import javax.inject.Inject
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val rustAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+val rustRoot: File = rootDir.parentFile
+
 android {
     namespace = "org.nexus.app"
     compileSdk = 36
+    ndkVersion = "30.0.16248370"
     defaultConfig {
         applicationId = "org.nexus.app"
         minSdk = 26 // Wi-Fi Aware
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters += rustAbis }
     }
     buildTypes {
         release {
             isMinifyEnabled = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
     buildFeatures { compose = true }
+}
+
+/** Compiles `nexus-core` for every ABI. Needs `cargo install cargo-ndk` and the NDK above. */
+abstract class CargoNdkBuild : DefaultTask() {
+    @get:Input abstract val abis: ListProperty<String>
+    @get:Input abstract val minSdk: Property<Int>
+    @get:Internal abstract val ndk: DirectoryProperty
+    @get:Input abstract val ndkVersion: Property<String>
+    @get:Internal abstract val root: DirectoryProperty
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
+    @get:OutputDirectory abstract val output: DirectoryProperty
+    @get:Inject abstract val exec: ExecOperations
+
+    @TaskAction
+    fun build() {
+        exec.exec {
+            workingDir(root)
+            environment("ANDROID_NDK_HOME", ndk.get().asFile.path)
+            commandLine(
+                listOf("cargo", "ndk", "-P", "${minSdk.get()}", "-o", output.get().asFile.path) +
+                    abis.get().flatMap { listOf("-t", it) } +
+                    listOf("build", "--quiet", "--locked", "--release", "--lib", "-p", "nexus-core"),
+            )
+        }
+    }
+}
+
+val rustSources = fileTree(rustRoot) {
+    include("Cargo.toml", "Cargo.lock", "nexus-core/Cargo.toml", "nexus-core/uniffi.toml", "nexus-core/src/**")
+}
+
+// Always the release build of Rust: the debug one is many times larger and slower.
+val cargoNdkBuild = tasks.register<CargoNdkBuild>("cargoNdkBuild") {
+    abis = rustAbis
+    minSdk = 26
+    ndk = androidComponents.sdkComponents.ndkDirectory
+    ndkVersion = android.ndkVersion
+    root = rustRoot
+    sources.from(rustSources)
+}
+
+androidComponents.onVariants { variant ->
+    variant.sources.jniLibs?.addGeneratedSourceDirectory(cargoNdkBuild, CargoNdkBuild::output)
+}
+
+// The same Rust code built for this computer, so unit tests run against the real core.
+val cargoHostBuild = tasks.register<Exec>("cargoHostBuild") {
+    workingDir(rustRoot)
+    commandLine("cargo", "build", "--quiet", "--locked", "--lib", "-p", "nexus-core")
+}
+
+tasks.withType<Test>().configureEach {
+    dependsOn(cargoHostBuild)
+    inputs.files(rustSources)
+    systemProperty("jna.library.path", rustRoot.resolve("target/debug").path)
+}
+
+// Run after changing `ffi.rs`. If forgotten, the unit tests fail on a checksum mismatch.
+tasks.register<Exec>("generateBindings") {
+    dependsOn(cargoHostBuild)
+    workingDir(rustRoot)
+    commandLine(
+        "cargo", "run", "--quiet", "--locked", "--features", "bindgen", "--bin", "uniffi-bindgen", "--",
+        "generate", "--language", "kotlin", "--no-format", "--out-dir", file("src/main/kotlin").path,
+        "target/debug/${System.mapLibraryName("nexus_core")}",
+    )
 }
 
 // Newest stable versions that build with platform 36. Later ones need platform 37 installed.
@@ -30,6 +105,11 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
+    // Calls the Rust library; the generated bindings require it.
+    implementation("net.java.dev.jna:jna:5.19.1@aar")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("net.java.dev.jna:jna:5.19.1")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }

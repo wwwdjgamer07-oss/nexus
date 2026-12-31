@@ -30,6 +30,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,18 +41,20 @@ import androidx.compose.ui.unit.dp
 import org.nexus.app.R
 import org.nexus.app.core.Attachment
 import org.nexus.app.core.Chat
-import org.nexus.app.core.Delivery
 import org.nexus.app.core.Message
 import org.nexus.app.core.Route
+import org.nexus.app.core.ffi.Delivery
 import org.nexus.app.ui.Composer
 import org.nexus.app.ui.Glyph
+import org.nexus.app.ui.Notice
 import org.nexus.app.ui.RoutePill
 import org.nexus.app.ui.theme.palette
 import org.nexus.app.ui.timeLabel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ConversationScreen(chat: Chat, onBack: () -> Unit, onSend: (String) -> Unit, onAttach: () -> Unit) {
+fun ConversationScreen(chat: Chat, onBack: () -> Unit, onSend: suspend (String) -> String?) {
+    var error by remember { mutableStateOf<String?>(null) }
     val list = rememberLazyListState()
     // Follow new messages. The list is reversed, so item 0 is the newest.
     LaunchedEffect(chat.messages.size) { list.animateScrollToItem(0) }
@@ -68,12 +73,16 @@ fun ConversationScreen(chat: Chat, onBack: () -> Unit, onSend: (String) -> Unit,
         },
         bottomBar = {
             Surface {
-                Composer(
-                    hint = if (chat.route == Route.Queued) "Message, sends when in range" else "Message",
-                    onSend = onSend,
-                    modifier = Modifier.navigationBarsPadding().imePadding(),
-                    leading = { IconButton(onAttach) { Glyph(R.drawable.ic_attach, "Attach sample file") } },
-                )
+                Column(Modifier.navigationBarsPadding().imePadding()) {
+                    error?.let { Notice("Message not saved", it, Modifier.padding(8.dp)) }
+                    Composer(
+                        hint = if (chat.route == Route.Queued) "Message, sends when in range" else "Message",
+                        onSend = {
+                            error = onSend(it)
+                            error == null
+                        },
+                    )
+                }
             }
         },
         containerColor = MaterialTheme.colorScheme.background,
@@ -145,7 +154,8 @@ private fun ShardProgress(file: Attachment, mine: Boolean, content: Color) {
 
 @Composable
 fun DeliveryTick(delivery: Delivery, tint: Color) = when (delivery) {
-    Delivery.Queued -> Glyph(R.drawable.ic_queued, "Queued", Modifier.size(14.dp), tint)
-    Delivery.Sent -> Glyph(R.drawable.ic_sent, "Sent", Modifier.size(14.dp), tint)
-    Delivery.Delivered -> Glyph(R.drawable.ic_delivered, "Delivered", Modifier.size(16.dp), tint)
+    Delivery.QUEUED -> Glyph(R.drawable.ic_queued, "Queued", Modifier.size(14.dp), tint)
+    Delivery.SENT -> Glyph(R.drawable.ic_sent, "Sent", Modifier.size(14.dp), tint)
+    Delivery.FAILED -> Glyph(R.drawable.ic_close, "Not delivered", Modifier.size(14.dp), tint)
+    Delivery.DELIVERED -> Glyph(R.drawable.ic_delivered, "Delivered", Modifier.size(16.dp), tint)
 }

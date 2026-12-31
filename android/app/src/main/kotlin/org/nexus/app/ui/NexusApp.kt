@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -27,12 +28,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.nexus.app.R
 import org.nexus.app.core.ChatsViewModel
-import org.nexus.app.core.DeviceProfile
+import org.nexus.app.core.CommunityAiViewModel
+import org.nexus.app.core.CoreRepository
+import org.nexus.app.core.Device
 import org.nexus.app.core.DeviceViewModel
+import org.nexus.app.core.MeshViewModel
 import org.nexus.app.ui.ai.CommunityAiScreen
 import org.nexus.app.ui.chats.ChatsScreen
 import org.nexus.app.ui.chats.ConversationScreen
@@ -49,10 +54,17 @@ private enum class Tab(val label: String, @DrawableRes val icon: Int) {
 
 /** Four tabs plus one conversation on top, so a navigation library is not needed yet. */
 @Composable
-fun NexusApp(deviceVm: DeviceViewModel, theme: NexusTheme, onTheme: (NexusTheme) -> Unit) {
-    val chatsVm: ChatsViewModel = viewModel()
+fun NexusApp(core: CoreRepository, deviceVm: DeviceViewModel, theme: NexusTheme, onTheme: (NexusTheme) -> Unit) {
+    val chatsVm = viewModel { ChatsViewModel(core) }
     val device by deviceVm.device.collectAsStateWithLifecycle()
     val chats by chatsVm.chats.collectAsStateWithLifecycle()
+    val startupError by deviceVm.startupError.collectAsStateWithLifecycle()
+    startupError?.let {
+        Box(Modifier.safeDrawingPadding().padding(16.dp)) {
+            Notice("Your messages cannot be opened", "Nothing was deleted. Restart the phone and try again. Details: $it")
+        }
+        return
+    }
     var tab by rememberSaveable { mutableStateOf(Tab.Chats) }
     var openChat by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -76,20 +88,20 @@ fun NexusApp(deviceVm: DeviceViewModel, theme: NexusTheme, onTheme: (NexusTheme)
                 chat,
                 onBack = { openChat = null },
                 onSend = { chatsVm.send(chat.id, it) },
-                onAttach = { chatsVm.sendSampleFile(chat.id) },
             )
         } else {
-            device?.let { Tabs(tab, { tab = it }, chats.count { c -> c.unread > 0 }, it, deviceVm, chatsVm, theme, onTheme) { c -> openChat = c } }
+            device?.let { Tabs(core, tab, { tab = it }, chats.count { c -> c.unread > 0 }, it, deviceVm, chatsVm, theme, onTheme) { c -> openChat = c } }
         }
     }
 }
 
 @Composable
 private fun Tabs(
+    core: CoreRepository,
     tab: Tab,
     onTab: (Tab) -> Unit,
     unreadChats: Int,
-    device: DeviceProfile,
+    device: Device,
     deviceVm: DeviceViewModel,
     chatsVm: ChatsViewModel,
     theme: NexusTheme,
@@ -120,8 +132,8 @@ private fun Tabs(
         Box(Modifier.padding(inner).consumeWindowInsets(inner).imePadding()) {
             when (tab) {
                 Tab.Chats -> ChatsScreen(chatsVm, device, onOpenChat)
-                Tab.Mesh -> MeshScreen(viewModel(), device)
-                Tab.Ai -> CommunityAiScreen(viewModel(), device)
+                Tab.Mesh -> MeshScreen(viewModel { MeshViewModel(core) }, device)
+                Tab.Ai -> CommunityAiScreen(viewModel { CommunityAiViewModel(core) }, device)
                 Tab.Settings -> SettingsScreen(deviceVm, device, theme, onTheme)
             }
         }

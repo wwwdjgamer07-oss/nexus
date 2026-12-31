@@ -19,6 +19,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -32,7 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.nexus.app.R
 import org.nexus.app.core.Chat
 import org.nexus.app.core.ChatsViewModel
-import org.nexus.app.core.DeviceProfile
+import org.nexus.app.core.Device
 import org.nexus.app.core.Message
 import org.nexus.app.ui.Avatar
 import org.nexus.app.ui.ConservationBanner
@@ -44,13 +47,18 @@ import org.nexus.app.ui.plainFieldColors
 import org.nexus.app.ui.timeLabel
 
 @Composable
-fun ChatsScreen(vm: ChatsViewModel, device: DeviceProfile, onOpen: (String) -> Unit) {
+fun ChatsScreen(vm: ChatsViewModel, device: Device, onOpen: (String) -> Unit) {
     val query by vm.query.collectAsStateWithLifecycle()
     val chats by vm.results.collectAsStateWithLifecycle()
+    var adding by rememberSaveable { mutableStateOf(false) }
+    if (adding) AddContactDialog(vm) { adding = false }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             ScreenTitle("Chats")
-            DeviceBadge(device)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                DeviceBadge(device)
+                IconButton({ adding = true }) { Glyph(R.drawable.ic_add, "Add contact") }
+            }
         }
         TextField(
             value = query,
@@ -65,10 +73,10 @@ fun ChatsScreen(vm: ChatsViewModel, device: DeviceProfile, onOpen: (String) -> U
             shape = RoundedCornerShape(24.dp),
             colors = plainFieldColors(),
         )
-        if (device.paused) ConservationBanner(device.batteryPct, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp))
+        if (device.paused) ConservationBanner(device, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp))
         if (chats.isEmpty()) {
             Text(
-                "Nothing matches \"${query.trim()}\".",
+                if (query.isBlank()) "No chats yet. Add a contact to start one." else "Nothing matches \"${query.trim()}\".",
                 Modifier.fillMaxWidth().padding(32.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

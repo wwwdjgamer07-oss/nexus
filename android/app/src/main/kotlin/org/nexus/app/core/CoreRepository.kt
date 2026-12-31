@@ -1,0 +1,29 @@
+package org.nexus.app.core
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/** Everything the screens need. Functions throw if the change was not saved. */
+interface CoreRepository {
+    val chats: StateFlow<List<Chat>>
+
+    /** Null until storage is open. */
+    val device: StateFlow<Device?>
+
+    /** Null until storage is open. */
+    val mesh: StateFlow<MeshState?>
+
+    /** Why storage could not be opened, or null. */
+    val startupError: StateFlow<String?>
+
+    /** Preview aid: enters Conservation mode without draining the phone. */
+    val simulateLowBattery: MutableStateFlow<Boolean>
+
+    suspend fun markRead(chatId: String)
+    suspend fun send(chatId: String, text: String)
+
+    /** Public text to give to a friend. */
+    suspend fun contactCode(): String
+    suspend fun addContact(code: String, name: String)
+    suspend fun ask(question: String, repo: Repo): Answer
+}

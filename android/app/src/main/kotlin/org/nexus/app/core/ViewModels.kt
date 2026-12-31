@@ -2,30 +2,39 @@ package org.nexus.app.core
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-private fun <T> ViewModel.state(flow: Flow<T>, initial: T): StateFlow<T> =
-    flow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initial)
+/** Finishes even if the screen closes. Returns why it failed, or null. */
+private suspend fun ViewModel.attempt(action: suspend () -> Unit): String? = viewModelScope.async {
+    try {
+        action()
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        e.message ?: e.toString()
+    }
+}.await()
 
-class DeviceViewModel(private val core: MockCore = MockCore.shared) : ViewModel() {
-    val device = state(core.device, null)
+class DeviceViewModel(private val core: CoreRepository) : ViewModel() {
+    val device = core.device
+    val startupError = core.startupError
     val simulateLowBattery = core.simulateLowBattery.asStateFlow()
 
-    fun refresh(profile: DeviceProfile) = core.setDevice(profile)
     fun simulateLowBattery(on: Boolean) {
         core.simulateLowBattery.value = on
     }
 }
 
-class ChatsViewModel(private val core: MockCore = MockCore.shared) : ViewModel() {
+class ChatsViewModel(private val core: CoreRepository) : ViewModel() {
     private val _query = MutableStateFlow("")
     val query = _query.asStateFlow()
 
@@ -33,22 +42,22 @@ class ChatsViewModel(private val core: MockCore = MockCore.shared) : ViewModel()
     val chats = core.chats
 
     /** Chats matching the search, most recent first. */
-    val results = state(combine(core.chats, _query, ::searchChats), searchChats(core.chats.value, ""))
+    val results = combine(core.chats, _query, ::searchChats)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), searchChats(core.chats.value, ""))
 
     fun search(text: String) {
         _query.value = text
     }
 
-    fun markRead(chatId: String) = core.markRead(chatId)
-
-    fun send(chatId: String, text: String) {
-        val trimmed = text.trim()
-        if (trimmed.isNotEmpty()) viewModelScope.launch { core.send(chatId, trimmed) }
+    fun markRead(chatId: String) {
+        viewModelScope.launch { attempt { core.markRead(chatId) } }
     }
 
-    fun sendSampleFile(chatId: String) {
-        viewModelScope.launch { core.send(chatId, "", Attachment("Sample file.pdf", "1.1 MB", 0)) }
-    }
+    suspend fun send(chatId: String, text: String) = attempt { core.send(chatId, text.trim()) }
+
+    suspend fun shareCode(share: (String) -> Unit) = attempt { share(core.contactCode()) }
+
+    suspend fun addContact(code: String, name: String) = attempt { core.addContact(code, name) }
 }
 
 fun searchChats(chats: List<Chat>, query: String): List<Chat> {
@@ -58,13 +67,13 @@ fun searchChats(chats: List<Chat>, query: String): List<Chat> {
         .sortedByDescending { c -> c.messages.maxOfOrNull { it.sentAt } ?: 0 }
 }
 
-class MeshViewModel(core: MockCore = MockCore.shared) : ViewModel() {
-    val mesh = state(core.mesh, null)
+class MeshViewModel(core: CoreRepository) : ViewModel() {
+    val mesh = core.mesh
 }
 
 data class AiState(val repo: Repo = Repo.Private, val thinking: Boolean = false, val answers: List<Answer> = emptyList())
 
-class CommunityAiViewModel(private val core: MockCore = MockCore.shared) : ViewModel() {
+class CommunityAiViewModel(private val core: CoreRepository) : ViewModel() {
     private val _state = MutableStateFlow(AiState())
     val state = _state.asStateFlow()
 

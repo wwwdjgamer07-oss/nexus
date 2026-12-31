@@ -17,6 +17,7 @@ pub use signed::{CommunityDoc, GatewayBeacon};
 const PRIVATE_MIGRATIONS: &[&str] = &[
     include_str!("migrations/private_001.sql"),
     include_str!("migrations/private_002.sql"),
+    include_str!("migrations/private_003.sql"),
 ];
 const SHARED_MIGRATIONS: &[&str] = &[
     include_str!("migrations/shared_001.sql"),
@@ -164,6 +165,31 @@ pub struct PrivateDb {
     profile: DeviceProfile,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Delivery {
+    Queued,
+    /// Handed to another device that will carry it on.
+    Sent,
+    Delivered,
+    /// Expired or impossible to send.
+    Failed,
+}
+text_enum!(Delivery {
+    Queued => "queued",
+    Sent => "sent",
+    Delivered => "delivered",
+    Failed => "failed",
+});
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Conversation {
+    pub id: Id,
+    /// `None` = group.
+    pub peer_id: Option<PeerId>,
+    pub title: String,
+    pub unread: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
     pub id: Id,
@@ -172,6 +198,7 @@ pub struct Message {
     pub sender_id: Option<PeerId>,
     pub body: String,
     pub sent_at: i64,
+    pub delivery: Delivery,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -325,24 +352,36 @@ impl PrivateDb {
     }
 
     pub fn peer(&self, id: &PeerId) -> Result<Option<Peer>> {
-        let row = self
-            .conn
-            .query_row(
-                "SELECT x25519_public, display_name, trusted, last_seen_at FROM peers WHERE id = ?1",
-                [id],
-                |r| Ok((r.get(0)?, r.get::<_, Vec<u8>>(1)?, r.get(2)?, r.get(3)?)),
-            )
-            .optional()?;
-        let Some((x25519_public, name, trusted, last_seen_at)) = row else {
-            return Ok(None);
-        };
-        Ok(Some(Peer {
-            id: *id,
-            x25519_public,
-            display_name: self.unseal_text("peers.display_name", id, &name)?,
-            trusted,
-            last_seen_at,
-        }))
+        Ok(self.select_peers("WHERE id = ?1", [id])?.pop())
+    }
+
+    pub fn peers(&self) -> Result<Vec<Peer>> {
+        self.select_peers("", [])
+    }
+
+    /// `filter` must be a constant; values go in `values`.
+    fn select_peers(
+        &self,
+        filter: &'static str,
+        values: impl rusqlite::Params,
+    ) -> Result<Vec<Peer>> {
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT id, x25519_public, trusted, last_seen_at, display_name FROM peers {filter}"
+        ))?;
+        let mut rows = statement.query(values)?;
+        let mut found = Vec::new();
+        while let Some(r) = rows.next()? {
+            let id: PeerId = r.get(0)?;
+            let name: Vec<u8> = r.get(4)?;
+            found.push(Peer {
+                id,
+                x25519_public: r.get(1)?,
+                trusted: r.get(2)?,
+                last_seen_at: r.get(3)?,
+                display_name: self.unseal_text("peers.display_name", &id, &name)?,
+            });
+        }
+        Ok(found)
     }
 
     /// False for unknown peers.
@@ -404,13 +443,20 @@ impl PrivateDb {
             .query_row("SELECT randomblob(16)", [], |r| r.get(0))?)
     }
 
-    pub fn insert_conversation(&self, id: &Id, title: &str, created_at: i64) -> Result<()> {
+    pub fn insert_conversation(
+        &self,
+        id: &Id,
+        peer_id: Option<&PeerId>,
+        title: &str,
+        created_at: i64,
+    ) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO conversations (id, title, created_at) VALUES (?1, ?2, ?3)",
+            "INSERT INTO conversations (id, title, created_at, peer_id) VALUES (?1, ?2, ?3, ?4)",
             params![
                 id,
                 self.seal("conversations.title", id, title.as_bytes())?,
-                created_at
+                created_at,
+                peer_id
             ],
         )?;
         Ok(())
@@ -430,38 +476,150 @@ impl PrivateDb {
 
     pub fn insert_message(&self, m: &Message) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO messages (id, conversation_id, sender_id, body, sent_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO messages (id, conversation_id, sender_id, body, sent_at, delivery)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
                 m.id,
                 m.conversation_id,
                 m.sender_id,
                 self.seal("messages.body", &m.id, m.body.as_bytes())?,
-                m.sent_at
+                m.sent_at,
+                m.delivery
             ],
         )?;
         Ok(())
     }
 
     pub fn message(&self, id: &Id) -> Result<Option<Message>> {
-        let row = self
+        Ok(self
+            .select_messages("WHERE id = ?1", [id])?
+            .pop()
+            .map(|(m, _)| m))
+    }
+
+    /// Newest `limit` messages of a conversation, oldest first, each with its outbox ID.
+    pub fn messages(&self, conversation: &Id, limit: u32) -> Result<Vec<(Message, Option<i64>)>> {
+        let mut found = self.select_messages(
+            "WHERE conversation_id = ?1 ORDER BY sent_at DESC, rowid DESC LIMIT ?2",
+            params![conversation, limit],
+        )?;
+        found.reverse();
+        Ok(found)
+    }
+
+    /// Outgoing messages that never reached the outbox, oldest first.
+    pub fn unqueued_messages(&self) -> Result<Vec<Message>> {
+        let found = self.select_messages(
+            "WHERE delivery = 'queued' AND outbox_id IS NULL ORDER BY rowid",
+            [],
+        )?;
+        Ok(found.into_iter().map(|(m, _)| m).collect())
+    }
+
+    /// `filter` must be a constant; values go in `values`.
+    fn select_messages(
+        &self,
+        filter: &'static str,
+        values: impl rusqlite::Params,
+    ) -> Result<Vec<(Message, Option<i64>)>> {
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT id, conversation_id, sender_id, sent_at, delivery, outbox_id, body
+             FROM messages {filter}"
+        ))?;
+        let mut rows = statement.query(values)?;
+        let mut found = Vec::new();
+        while let Some(r) = rows.next()? {
+            let id: Id = r.get(0)?;
+            let body: Vec<u8> = r.get(6)?;
+            let message = Message {
+                id,
+                conversation_id: r.get(1)?,
+                sender_id: r.get(2)?,
+                sent_at: r.get(3)?,
+                delivery: r.get(4)?,
+                body: self.unseal_text("messages.body", &id, &body)?,
+            };
+            found.push((message, r.get(5)?));
+        }
+        Ok(found)
+    }
+
+    /// Records which outbox item carries a message.
+    pub fn link_outbox(&self, message: &Id, outbox_id: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE messages SET outbox_id = ?2 WHERE id = ?1",
+            params![message, outbox_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_delivery(&self, message: &Id, delivery: Delivery) -> Result<()> {
+        self.conn.execute(
+            "UPDATE messages SET delivery = ?2 WHERE id = ?1",
+            params![message, delivery],
+        )?;
+        Ok(())
+    }
+
+    /// Updates the message that `outbox_id` carried, if there is one.
+    pub fn set_delivery_by_outbox(&self, outbox_id: i64, delivery: Delivery) -> Result<()> {
+        self.conn.execute(
+            "UPDATE messages SET delivery = ?2 WHERE outbox_id = ?1 AND delivery IN ('queued', 'sent')",
+            params![outbox_id, delivery],
+        )?;
+        Ok(())
+    }
+
+    pub fn conversations(&self) -> Result<Vec<Conversation>> {
+        let mut statement = self.conn.prepare(
+            "SELECT id, peer_id, title,
+                 (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id
+                      AND m.sender_id IS NOT NULL AND m.rowid > c.read_up_to)
+             FROM conversations c",
+        )?;
+        let mut rows = statement.query([])?;
+        let mut found = Vec::new();
+        while let Some(r) = rows.next()? {
+            let id: Id = r.get(0)?;
+            let title: Vec<u8> = r.get(2)?;
+            found.push(Conversation {
+                id,
+                peer_id: r.get(1)?,
+                title: self.unseal_text("conversations.title", &id, &title)?,
+                unread: r.get(3)?,
+            });
+        }
+        Ok(found)
+    }
+
+    /// The one-to-one conversation with a peer.
+    pub fn conversation_with(&self, peer: &PeerId) -> Result<Option<Id>> {
+        Ok(self
             .conn
             .query_row(
-                "SELECT conversation_id, sender_id, body, sent_at FROM messages WHERE id = ?1",
-                [id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, Vec<u8>>(2)?, r.get(3)?)),
+                "SELECT id FROM conversations WHERE peer_id = ?1",
+                [peer],
+                |r| r.get(0),
             )
-            .optional()?;
-        let Some((conversation_id, sender_id, body, sent_at)) = row else {
-            return Ok(None);
-        };
-        Ok(Some(Message {
-            id: *id,
-            conversation_id,
-            sender_id,
-            body: self.unseal_text("messages.body", id, &body)?,
-            sent_at,
-        }))
+            .optional()?)
+    }
+
+    pub fn rename_conversation(&self, id: &Id, title: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE conversations SET title = ?2 WHERE id = ?1",
+            params![id, self.seal("conversations.title", id, title.as_bytes())?],
+        )?;
+        Ok(())
+    }
+
+    pub fn mark_read(&self, id: &Id) -> Result<()> {
+        self.conn.execute(
+            "UPDATE conversations SET read_up_to = COALESCE(
+                 (SELECT MAX(rowid) FROM messages WHERE conversation_id = ?1), read_up_to)
+             WHERE id = ?1",
+            [id],
+        )?;
+        Ok(())
     }
 
     /// Intelligence Plane.
@@ -508,7 +666,15 @@ pub struct SharedDb {
     profile: DeviceProfile,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct SharedCounts {
+    pub queued_messages: u32,
+    pub queued_intel: u32,
+    pub quarantine_pending: u32,
+    pub community_docs: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum LkqKind {
     /// User Plane: always allowed.
     UserMessage,
@@ -774,6 +940,34 @@ impl SharedDb {
         let id = tx.last_insert_rowid();
         tx.commit()?;
         Ok(id)
+    }
+
+    /// False once the item was acknowledged or has expired.
+    pub fn is_queued(&self, id: i64, now: i64) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM lkq_outbox WHERE id = ?1 AND expires_at > ?2)",
+            [id, now],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub fn counts(&self, now: i64) -> Result<SharedCounts> {
+        Ok(self.conn.query_row(
+            "SELECT
+                 (SELECT COUNT(*) FROM lkq_outbox WHERE kind = 'user_message' AND expires_at > ?1),
+                 (SELECT COUNT(*) FROM lkq_outbox WHERE kind <> 'user_message' AND expires_at > ?1),
+                 (SELECT COUNT(*) FROM quarantine_inbox WHERE status = 'pending'),
+                 (SELECT COUNT(*) FROM community_docs)",
+            [now],
+            |r| {
+                Ok(SharedCounts {
+                    queued_messages: r.get(0)?,
+                    queued_intel: r.get(1)?,
+                    quarantine_pending: r.get(2)?,
+                    community_docs: r.get(3)?,
+                })
+            },
+        )?)
     }
 
     /// Highest-priority item that is unexpired and due, oldest first within a priority.
@@ -1303,10 +1497,11 @@ mod tests {
             sender_id: Some(peer.id),
             body: format!("{secret} {n}"),
             sent_at: 0,
+            delivery: Delivery::Delivered,
         };
         let vector = [1234.5, -0.25];
         db.put_peer(&peer).unwrap();
-        db.insert_conversation(&[1; 16], secret, 0).unwrap();
+        db.insert_conversation(&[1; 16], None, secret, 0).unwrap();
         db.insert_message(&message(1)).unwrap();
         db.insert_message(&message(2)).unwrap();
         db.put_embedding(&[1; 16], "m", &vector).unwrap();

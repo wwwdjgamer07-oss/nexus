@@ -24,8 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.nexus.app.core.CommunityAiViewModel
-import org.nexus.app.core.DeviceProfile
-import org.nexus.app.core.DeviceTier
+import org.nexus.app.core.Device
 import org.nexus.app.core.Repo
 import org.nexus.app.ui.Composer
 import org.nexus.app.ui.DeviceBadge
@@ -36,10 +35,9 @@ import org.nexus.app.ui.Section
 private val Repo.label get() = if (this == Repo.Private) "Private DB" else "Shared Verified DB"
 
 @Composable
-fun CommunityAiScreen(vm: CommunityAiViewModel, device: DeviceProfile) {
+fun CommunityAiScreen(vm: CommunityAiViewModel, device: Device) {
     val state by vm.state.collectAsStateWithLifecycle()
-    // Same rule as `allow_local_llm` in Rust.
-    val available = !device.paused && device.tier != DeviceTier.Low
+    val available = device.limits.allowLocalLlm
     val list = rememberLazyListState()
     LaunchedEffect(state.answers.size) { if (state.answers.isNotEmpty()) list.animateScrollToItem(state.answers.lastIndex) }
 
@@ -65,7 +63,10 @@ fun CommunityAiScreen(vm: CommunityAiViewModel, device: DeviceProfile) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (device.paused) {
-                Notice("Paused to save battery", "Community AI resumes at 15% battery. Your messages keep sending.")
+                Notice(if (device.readings.throttled) "Paused while the phone is hot" else "Paused to save battery",
+                    if (device.readings.throttled) "Community AI resumes when it cools down. Your messages keep sending."
+                    else "Community AI resumes at 15% battery. Your messages keep sending.",
+                )
             } else if (!available) {
                 Notice("Not available on this phone", "The local model needs at least 6 GB of memory.")
             }
@@ -79,7 +80,7 @@ fun CommunityAiScreen(vm: CommunityAiViewModel, device: DeviceProfile) {
             items(state.answers) { answer ->
                 Section(answer.question) {
                     Text(answer.text)
-                    Text(
+                    if (answer.sources.isNotEmpty()) Text(
                         "${answer.repo.label}: ${answer.sources.joinToString()}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -88,6 +89,9 @@ fun CommunityAiScreen(vm: CommunityAiViewModel, device: DeviceProfile) {
             }
         }
         if (state.thinking) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Composer(if (available) "Ask a question" else "Unavailable right now", vm::ask, enabled = available && !state.thinking)
+        Composer(if (available) "Ask a question" else "Unavailable right now", {
+            vm.ask(it)
+            true
+        }, enabled = available && !state.thinking)
     }
 }

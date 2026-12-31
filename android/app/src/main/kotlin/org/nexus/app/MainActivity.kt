@@ -14,8 +14,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import org.nexus.app.core.DeviceViewModel
-import org.nexus.app.core.readDeviceProfile
 import org.nexus.app.ui.NexusApp
 import org.nexus.app.ui.theme.NexusTheme
 
@@ -23,7 +24,10 @@ private val NexusTheme.windowTheme
     get() = if (this == NexusTheme.Dark) R.style.Theme_Nexus_Dark else R.style.Theme_Nexus
 
 class MainActivity : ComponentActivity() {
-    private val deviceVm: DeviceViewModel by viewModels()
+    private val core get() = (application as NexusApplication).core
+    private val deviceVm: DeviceViewModel by viewModels {
+        viewModelFactory { initializer { DeviceViewModel(core) } }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val prefs = getSharedPreferences("ui", MODE_PRIVATE)
@@ -41,17 +45,11 @@ class MainActivity : ComponentActivity() {
                 if (Build.VERSION.SDK_INT >= 31) splashScreen.setSplashScreenTheme(theme.windowTheme)
             }
             NexusTheme(theme) {
-                NexusApp(deviceVm, theme) {
+                NexusApp(core, deviceVm, theme) {
                     theme = it
                     prefs.edit { putString("theme", it.name) }
                 }
             }
         }
-    }
-
-    // shortcut: battery is read on resume only, register a receiver when the mesh service exists
-    override fun onResume() {
-        super.onResume()
-        deviceVm.refresh(readDeviceProfile(this))
     }
 }

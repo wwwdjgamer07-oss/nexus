@@ -111,6 +111,24 @@ prevents that. Trusted gateways are listed first, because hop counts can be fake
 SQLite can give a new row the ID of a deleted one. A late acknowledgement could then have deleted a
 different, newer message. `lkq_outbox` and `quarantine_inbox` now use `AUTOINCREMENT`.
 
+## Phase 4 bridge
+
+`nexus-core/src/ffi.rs` is the whole Kotlin boundary. UniFFI generates the Kotlin side into
+`android/app/src/main/kotlin/org/nexus/app/core/ffi/` (`./gradlew generateBindings`).
+
+- **Secrets.** The only secret that crosses is the 32-byte storage key, inwards. Kotlin and Rust
+  wipe their own copies, but the buffer UniFFI uses in between is freed without being wiped.
+- **Storage key.** Random, wrapped with AES-256-GCM by a non-exportable Android Keystore key
+  (StrongBox if present). A missing or damaged key is an error and never replaced: a new one would
+  make the existing messages unreadable.
+- **Contact code.** Ed25519 key, X25519 key and a signature tying them together. It proves the
+  keys belong together, not who sent the code.
+- **Sending across two databases.** SQLite cannot commit both at once in WAL mode. The message is
+  saved in `private.db` first, then queued in `shared.db`, then linked. Unlinked messages are queued
+  at the next start, send or profile change. A crash can queue one twice; the recipient drops the
+  repeat by its ID, which travels inside the sealed envelope.
+- **Unknown senders.** Their envelopes are refused, so strangers cannot create chats.
+
 ## Open
 
 - `snow` does not wipe its handshake keys from memory. The exposure is limited to process memory.

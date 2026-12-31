@@ -1,51 +1,40 @@
 package org.nexus.app.core
 
-/** Mirrors `nexus-core`. UniFFI will generate the types marked (Rust); delete them here then. */
+import org.nexus.app.core.ffi.Delivery
+import org.nexus.app.core.ffi.DeviceLimits
+import org.nexus.app.core.ffi.DeviceProfile
+import org.nexus.app.core.ffi.PowerMode
 
-/** (Rust) */
-enum class DeviceTier { Low, Mid, High }
-
-/** (Rust) */
-enum class PowerMode { Conservation, Balanced, HighPerf }
-
-/** (Rust) plus the battery level it was derived from. */
-data class DeviceProfile(
+/** What Android reports. Rust derives the tier, power mode and limits from it. */
+data class DeviceReadings(
     val ramMb: Int,
     val freeStorageMb: Long,
     val cpuCores: Int,
     val hasWifiAware: Boolean,
     val hasStrongbox: Boolean,
     val batteryPct: Int,
-) {
-    /** Same cutoffs as `DeviceTier::from_ram_mb`. */
-    val tier = when {
-        ramMb < 5_120 -> DeviceTier.Low
-        ramMb < 10_240 -> DeviceTier.Mid
-        else -> DeviceTier.High
-    }
-    val powerMode = if (batteryPct < 15) PowerMode.Conservation else PowerMode.Balanced
-    val paused get() = powerMode == PowerMode.Conservation
+    val throttled: Boolean,
+)
+
+data class Device(val readings: DeviceReadings, val profile: DeviceProfile, val limits: DeviceLimits) {
+    val paused get() = profile.powerMode == PowerMode.CONSERVATION
 }
 
 enum class Route { Direct, Relayed, Queued }
 
-enum class Delivery { Queued, Sent, Delivered }
-
 /** A file travels as 6 shards; any [NEEDED] of them rebuild it. */
 data class Attachment(val name: String, val size: String, val shards: Int) {
-    val ready get() = shards >= NEEDED
-
     companion object {
         const val NEEDED = 4
     }
 }
 
 data class Message(
-    val id: Long,
+    val id: String,
     val mine: Boolean,
     val text: String,
     val sentAt: Long,
-    val delivery: Delivery = Delivery.Delivered,
+    val delivery: Delivery = Delivery.DELIVERED,
     val attachment: Attachment? = null,
 )
 
@@ -64,18 +53,23 @@ enum class Radio(val label: String) {
     Ble("BLE"),
 }
 
-data class NearbyPeer(val name: String, val hops: Int, val rssiDbm: Int)
+/** How a peer is reached right now. */
+data class Link(val hops: Int, val rssiDbm: Int)
 
-/** (Rust) `GatewayBeacon`, with the trust flag from `peers`. */
+/** `link` is null while the peer is out of range. */
+data class Contact(val name: String, val keyPrefix: String, val link: Link?)
+
 data class Gateway(val name: String, val keyPrefix: String, val hops: Int, val trusted: Boolean, val expiresAt: Long)
 
 data class MeshState(
-    val peers: List<NearbyPeer>,
-    val radio: Radio,
+    val contacts: List<Contact>,
+    /** Null while no radio is running. */
+    val radio: Radio?,
     val gateway: Gateway?,
     val queuedMessages: Int,
     val queuedIntel: Int,
     val quarantinePending: Int,
+    val communityDocs: Int,
 )
 
 enum class Repo { Private, Shared }

@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, fs, path::PathBuf, process::Command, time::Dura
 
 use nexus_core::crypto::Envelope;
 use nexus_core::db::LkqKind::{EmbeddingSync, IntelDoc, UserMessage};
-use nexus_core::db::{DbError, Message, PrivateDb, ShardManifest, SharedDb};
+use nexus_core::db::{DbError, Delivery, Message, PrivateDb, ShardManifest, SharedDb};
 use nexus_core::device::{DeviceProfile, DeviceTier, PowerMode};
 use rusqlite::Connection;
 
@@ -40,6 +40,7 @@ fn message(id: u8) -> Message {
         sender_id: None,
         body: "hello 👋".into(),
         sent_at: 1_000,
+        delivery: Delivery::Queued,
     }
 }
 
@@ -71,7 +72,9 @@ fn wal_is_active_on_both() {
 fn databases_are_isolated() {
     let dir = fresh_dir("isolation");
     let (private, shared) = open_both(&dir, PowerMode::Balanced);
-    private.insert_conversation(&CONVERSATION, "c", 0).unwrap();
+    private
+        .insert_conversation(&CONVERSATION, None, "c", 0)
+        .unwrap();
 
     let raw = |file: &str| {
         let conn = Connection::open(dir.join(file)).unwrap();
@@ -143,7 +146,9 @@ fn crash_child() {
         return;
     };
     let (private, shared) = open_both(&dir, PowerMode::Balanced);
-    private.insert_conversation(&CONVERSATION, "c", 0).unwrap();
+    private
+        .insert_conversation(&CONVERSATION, None, "c", 0)
+        .unwrap();
     private.insert_message(&message(1)).unwrap();
     shared
         .enqueue_message(&PEER, &envelope(b'q', 300), 5, 100, 1_000)
@@ -278,7 +283,9 @@ fn low_tier_conservation_tightens_caps_and_pauses_intelligence() {
         |r: Result<(), DbError>| assert!(matches!(r, Err(DbError::IntelligencePaused)), "{r:?}");
 
     // User Plane keeps working.
-    private.insert_conversation(&CONVERSATION, "c", 0).unwrap();
+    private
+        .insert_conversation(&CONVERSATION, None, "c", 0)
+        .unwrap();
     private.insert_message(&message(1)).unwrap();
 
     let queued = shared

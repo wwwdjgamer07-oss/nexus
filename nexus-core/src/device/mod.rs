@@ -2,21 +2,21 @@ use serde::{Deserialize, Serialize};
 
 const MB: u64 = 1024 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 pub enum DeviceTier {
     Low,
     Mid,
     High,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 pub enum PowerMode {
     Conservation,
     Balanced,
     HighPerf,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct DeviceProfile {
     pub ram_mb: u32,
     pub free_storage_mb: u64,
@@ -27,7 +27,7 @@ pub struct DeviceProfile {
     pub power_mode: PowerMode,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct DeviceLimits {
     pub sqlite_cache_kb: u32,
     pub max_lkq_bytes: u64,
@@ -46,6 +46,20 @@ impl DeviceTier {
             0..5_120 => Self::Low,
             5_120..10_240 => Self::Mid,
             _ => Self::High,
+        }
+    }
+}
+
+/// Below this, Conservation mode starts and a device stops relaying for others.
+pub const LOW_BATTERY_PCT: u8 = 15;
+
+impl PowerMode {
+    /// HighPerf is a user choice, never derived.
+    pub fn from_readings(battery_pct: u8, throttled: bool) -> Self {
+        if battery_pct < LOW_BATTERY_PCT || throttled {
+            Self::Conservation
+        } else {
+            Self::Balanced
         }
     }
 }
@@ -131,5 +145,12 @@ mod tests {
         assert_eq!(caps(8_000, 100_000), (250, 1_024));
         assert_eq!(caps(12_000, 100_000), (1_024, 5_120));
         assert_eq!(caps(12_000, 400), (100, 100));
+    }
+
+    #[test]
+    fn conservation_starts_on_low_battery_or_heat() {
+        assert_eq!(PowerMode::from_readings(15, false), PowerMode::Balanced);
+        assert_eq!(PowerMode::from_readings(14, false), PowerMode::Conservation);
+        assert_eq!(PowerMode::from_readings(90, true), PowerMode::Conservation);
     }
 }

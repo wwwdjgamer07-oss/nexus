@@ -20,7 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.nexus.app.R
-import org.nexus.app.core.DeviceProfile
+import org.nexus.app.core.Device
 import org.nexus.app.core.MeshViewModel
 import org.nexus.app.core.Radio
 import org.nexus.app.ui.ConservationBanner
@@ -31,7 +31,7 @@ import org.nexus.app.ui.ScreenTitle
 import org.nexus.app.ui.Section
 
 @Composable
-fun MeshScreen(vm: MeshViewModel, device: DeviceProfile) {
+fun MeshScreen(vm: MeshViewModel, device: Device) {
     val state by vm.mesh.collectAsStateWithLifecycle()
     val mesh = state ?: return
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 12.dp), Arrangement.spacedBy(12.dp)) {
@@ -39,20 +39,25 @@ fun MeshScreen(vm: MeshViewModel, device: DeviceProfile) {
             ScreenTitle("Mesh")
             DeviceBadge(device)
         }
-        if (device.paused) ConservationBanner(device.batteryPct)
+        if (device.paused) ConservationBanner(device)
 
-        Section("${mesh.peers.size} peers nearby") {
-            mesh.peers.forEach { peer ->
+        Section("${mesh.contacts.count { it.link != null }} peers nearby") {
+            if (mesh.contacts.isEmpty()) Text("Contacts you add appear here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            mesh.contacts.forEach { peer ->
                 Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(peer.name, fontWeight = FontWeight.Medium)
                         Text(
-                            if (peer.hops == 1) "Direct" else "${peer.hops} hops away",
+                            when (peer.link?.hops) {
+                                null -> "Key ${peer.keyPrefix}"
+                                1 -> "Direct"
+                                else -> "${peer.link.hops} hops away"
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Text(signalLabel(peer.rssiDbm), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(peer.link?.let { signalLabel(it.rssiDbm) } ?: "Not in range", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -63,7 +68,7 @@ fun MeshScreen(vm: MeshViewModel, device: DeviceProfile) {
                     val active = radio == mesh.radio
                     Text(radio.label, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal)
                     if (active) Pill("Active", R.drawable.ic_sent)
-                    else Text("Standby", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else Text(if (mesh.radio == null) "Off" else "Standby", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -71,7 +76,7 @@ fun MeshScreen(vm: MeshViewModel, device: DeviceProfile) {
         Section("Internet gateway") {
             val gateway = mesh.gateway
             if (gateway == null) {
-                Text("No gateway in reach. Messages still travel through nearby peers.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("No gateway in reach.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     Text(gateway.name, fontWeight = FontWeight.Medium)
@@ -86,6 +91,7 @@ fun MeshScreen(vm: MeshViewModel, device: DeviceProfile) {
         Section("Queues") {
             Fact("Messages waiting to send", "${mesh.queuedMessages}")
             Fact(if (device.paused) "Background items, paused" else "Background items", "${mesh.queuedIntel}")
+            Fact("Community documents", "${mesh.communityDocs}")
             Fact("Documents to verify", "${mesh.quarantinePending}")
         }
     }

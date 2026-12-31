@@ -22,7 +22,7 @@ const NONCE: usize = 24;
 /// Nonce, two encrypted 32-byte secrets, tag.
 const WRAPPED: usize = NONCE + 64 + TAG;
 /// Ed25519 public key, signature over the X25519 key.
-const PROOF: usize = 32 + 64;
+pub const PROOF: usize = 32 + 64;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CryptoError {
@@ -120,6 +120,18 @@ pub fn unseal(key: &[u8; 32], context: &[u8], sealed: &[u8]) -> Result<Zeroizing
         .map_err(|_| CryptoError::Decrypt)
 }
 
+/// Returns the identity that owns `x25519_public`, or an error if the proof does not hold.
+pub fn verify_key_proof(proof: &[u8; PROOF], x25519_public: &[u8]) -> Result<PeerId> {
+    let (peer, signature) = proof
+        .split_first_chunk()
+        .ok_or(CryptoError::InvalidSignature)?;
+    let signature = signature
+        .try_into()
+        .map_err(|_| CryptoError::InvalidSignature)?;
+    verify(peer, Purpose::NoiseKey, x25519_public, signature)?;
+    Ok(*peer)
+}
+
 /// Unwrapped device keys. Lives in memory only and is wiped on drop.
 pub struct Identity {
     signing: SigningKey,
@@ -184,6 +196,14 @@ impl Identity {
 
     pub fn x25519_public(&self) -> [u8; 32] {
         self.x25519_public
+    }
+
+    /// Public key, and a signature stating that our X25519 key belongs to it.
+    pub fn key_proof(&self) -> [u8; PROOF] {
+        let mut proof = [0; PROOF];
+        proof[..32].copy_from_slice(&self.peer_id());
+        proof[32..].copy_from_slice(&self.sign(Purpose::NoiseKey, &self.x25519_public));
+        proof
     }
 
     pub fn sign(&self, purpose: Purpose, message: &[u8]) -> Signature {
@@ -328,16 +348,13 @@ impl Handshake {
         let builder = Builder::new(NOISE_PATTERN.parse()?)
             .prologue(NOISE_PROLOGUE)?
             .local_private_key(&*identity.x25519_secret)?;
-        let mut proof = [0; PROOF];
-        proof[..32].copy_from_slice(&identity.peer_id());
-        proof[32..].copy_from_slice(&identity.sign(Purpose::NoiseKey, &identity.x25519_public));
         Ok(Self {
             state: if initiator {
                 builder.build_initiator()?
             } else {
                 builder.build_responder()?
             },
-            proof,
+            proof: identity.key_proof(),
             first_message: true,
             remote: None,
         })
@@ -367,17 +384,12 @@ impl Handshake {
                 Err(CryptoError::MalformedHandshake)
             };
         }
-        let (Some((peer, signature)), Some(static_key)) = (
-            payload[..len].split_first_chunk::<32>(),
-            self.state.get_remote_static(),
-        ) else {
+        let (Ok(proof), Some(static_key)) =
+            (payload[..len].try_into(), self.state.get_remote_static())
+        else {
             return Err(CryptoError::MalformedHandshake);
         };
-        let signature = signature
-            .try_into()
-            .map_err(|_| CryptoError::MalformedHandshake)?;
-        verify(peer, Purpose::NoiseKey, static_key, signature)?;
-        self.remote = Some(*peer);
+        self.remote = Some(verify_key_proof(proof, static_key)?);
         Ok(())
     }
 
