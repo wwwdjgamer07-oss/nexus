@@ -11,20 +11,45 @@ Running it costs $0: there is nothing to host.
 > safety depends on it.
 
 ## Features
-- **Messages, voice notes and files** over Bluetooth LE, Wi-Fi Aware, Wi-Fi Direct or the same Wi-Fi network.
-  If a friend is out of range, other phones pass sealed messages on.
-- **Voice and video calls** over a direct Wi-Fi link.
-- **Add friends** by QR code, or send a request to somebody nearby.
+
+**Messages**
+- **Mesh:** texts, photos, files and voice notes over Bluetooth LE, Wi-Fi Aware, Wi-Fi Direct or the same Wi-Fi network.
+  The fastest link is chosen by itself.
+- **Relay:** if a friend is out of range, other phones pass sealed messages on. PRoPHETv2 picks the phones most
+  likely to meet them.
+- **Worldwide relay** (off by default): texts to friends far away wait in the public BitTorrent DHT (BEP 44).
+  Nexus moves from mesh to internet and back by itself, without duplicates. Both friends must turn it on. Files need the mesh.
+- **Files that arrive:** each file is split 4+2 with Reed-Solomon (SHARD), so any 4 of 6 pieces rebuild it.
+
+**Calls and Wi-Fi**
+- **Calls without a router:** voice and video between phones near each other. A call that starts over Bluetooth
+  opens its own Wi-Fi link (Android 10 or newer) and closes it afterwards.
+- **Mesh Wi-Fi:** one tap opens a hotspot between friends for calls and large files. No internet needed.
+
+**Getting people in**
+- **Invite link and QR code:** one code opens Nexus, or the download page if it is missing, and adds you as a friend.
 - **Share offline:** a phone can open a hotspot where others chat in a browser and download the app.
-- **Internet gateway** (off by default): let friends next to you use your internet for HTTPS.
-- **Saves power:** below 15% battery, or when the phone is hot, background work pauses and messages continue.
+
+**Internet and battery**
+- **Internet gateway** (off by default): friends next to you can use your internet for HTTPS and the worldwide relay.
+- **Battery:** in the background Wi-Fi sleeps unless it is needed, and the radios wake together
+  ([design](docs/ENERGY_PROPORTIONAL_DESIGN.md)). Below 15% battery, or when the phone is hot, background work pauses
+  and mesh messages continue.
 
 ## Privacy and security
 - Messages and files are end-to-end encrypted (X25519, XChaCha20-Poly1305). Links use Noise XX, and
   identities are Ed25519 keys made on the phone.
-- Your chats are encrypted on the phone, in a separate database from data carried for others.
+- **Two databases, one wall:** your chats and contacts are in `private.db`, with their text encrypted. Data carried for others is in
+  `shared.db`. They never share a connection.
 - No access to contacts, SMS or call logs is requested.
 - Phones that carry a message cannot read it, but they can see which key it is addressed to.
+- With the worldwide relay on, computers in the BitTorrent network see your internet address, or that of the friend
+  whose internet you use. They see neither the text nor who it is from or for.
+
+## Roadmap
+- **Phase 7, swarm AI:** search and questions over your own messages, on the phone; later, learning together while charging.
+  Only [a specification](docs/PHASE7_SWARM_AI.md) so far.
+- Everything else is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Build
 `nexus-core/` is the Rust core (storage, crypto, routing). `android/` is the Kotlin and Jetpack Compose
@@ -41,8 +66,6 @@ cd android
 
 Release builds are signed only if `android/keystore.properties` exists, with `storeFile`, `storePassword`,
 `keyAlias` and `keyPassword`. Keep it and the key out of git.
-
-Plans are in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## License
 [AGPL-3.0](LICENSE)
