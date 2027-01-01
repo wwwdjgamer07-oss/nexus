@@ -815,11 +815,15 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_nexus_core_checksum_method_core_add_gateway_use(
     ): Int
+    external fun uniffi_nexus_core_checksum_method_core_add_invited(
+    ): Int
     external fun uniffi_nexus_core_checksum_method_core_decline_friend(
     ): Int
     external fun uniffi_nexus_core_checksum_method_core_gateway_use(
     ): Int
     external fun uniffi_nexus_core_checksum_method_core_own_name(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_rename_friend(
     ): Int
     external fun uniffi_nexus_core_checksum_method_core_request_friend(
     ): Int
@@ -854,6 +858,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_nexus_core_checksum_method_core_stickers(
     ): Int
     external fun uniffi_nexus_core_checksum_method_link_next_packet(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_link_ping(
     ): Int
     external fun uniffi_nexus_core_checksum_method_link_receive(
     ): Int
@@ -953,12 +959,16 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_nexus_core_fn_method_core_add_gateway_use(`ptr`: Long,`peerId`: RustBuffer.ByValue,`day`: Long,`bytes`: Int,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_nexus_core_fn_method_core_add_invited(`ptr`: Long,`code`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_nexus_core_fn_method_core_decline_friend(`ptr`: Long,`peerId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_nexus_core_fn_method_core_gateway_use(`ptr`: Long,`day`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_nexus_core_fn_method_core_own_name(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_nexus_core_fn_method_core_rename_friend(`ptr`: Long,`peerId`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_nexus_core_fn_method_core_request_friend(`ptr`: Long,`peerId`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_nexus_core_fn_method_core_set_gateway(`ptr`: Long,`on`: Byte,uniffi_out_err: Pointer, 
@@ -997,6 +1007,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_nexus_core_fn_method_link_next_packet(`ptr`: Long,`now`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_nexus_core_fn_method_link_ping(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Int
     external fun uniffi_nexus_core_fn_method_link_receive(`ptr`: Long,`packet`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_nexus_core_fn_method_link_relays_for(`ptr`: Long,`now`: Long,uniffi_out_err: Pointer, 
@@ -1252,6 +1264,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_nexus_core_checksum_method_core_add_gateway_use() and 0xFFFF) != 9208) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_nexus_core_checksum_method_core_add_invited() and 0xFFFF) != 17095) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_nexus_core_checksum_method_core_decline_friend() and 0xFFFF) != 59904) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1259,6 +1274,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_core_own_name() and 0xFFFF) != 27699) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_rename_friend() and 0xFFFF) != 27543) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_core_request_friend() and 0xFFFF) != 3766) {
@@ -1310,6 +1328,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_link_next_packet() and 0xFFFF) != 20430) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_link_ping() and 0xFFFF) != 58292) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_link_receive() and 0xFFFF) != 16383) {
@@ -1985,6 +2006,12 @@ public interface CoreInterface {
      */
     fun `addGatewayUse`(`peerId`: kotlin.String, `day`: kotlin.Long, `bytes`: kotlin.UInt): kotlin.ULong
     
+    /**
+     * Adds the friend from an invitation and returns the conversation ID. `name` is what the link
+     * says; what they say themselves once they meet replaces it. A friend stays as they are.
+     */
+    fun `addInvited`(`code`: kotlin.String, `name`: kotlin.String, `now`: kotlin.Long): kotlin.String
+    
     fun `declineFriend`(`peerId`: kotlin.String)
     
     /**
@@ -1996,6 +2023,11 @@ public interface CoreInterface {
      * What people nearby see. Empty if not set.
      */
     fun `ownName`(): kotlin.String
+    
+    /**
+     * What the user calls a friend. Empty goes back to what they call themselves.
+     */
+    fun `renameFriend`(`peerId`: kotlin.String, `name`: kotlin.String, `now`: kotlin.Long)
     
     /**
      * Asks somebody who is or was nearby, or accepts if they asked first.
@@ -2600,6 +2632,27 @@ open class Core: Disposable, AutoCloseable, CoreInterface
     
 
     
+    /**
+     * Adds the friend from an invitation and returns the conversation ID. `name` is what the link
+     * says; what they say themselves once they meet replaces it. A friend stays as they are.
+     */
+    @Throws(CoreException::class)override fun `addInvited`(`code`: kotlin.String, `name`: kotlin.String, `now`: kotlin.Long): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_add_invited(
+        it,
+        
+        FfiConverterString.lower(`code`),
+        FfiConverterString.lower(`name`),
+        FfiConverterLong.lower(`now`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(CoreException::class)override fun `declineFriend`(`peerId`: kotlin.String)
         = 
     callWithHandle {
@@ -2646,6 +2699,25 @@ open class Core: Disposable, AutoCloseable, CoreInterface
     }
     )
     }
+    
+
+    
+    /**
+     * What the user calls a friend. Empty goes back to what they call themselves.
+     */
+    @Throws(CoreException::class)override fun `renameFriend`(`peerId`: kotlin.String, `name`: kotlin.String, `now`: kotlin.Long)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_rename_friend(
+        it,
+        
+        FfiConverterString.lower(`peerId`),
+        FfiConverterString.lower(`name`),
+        FfiConverterLong.lower(`now`),_status)
+}
+    }
+    
     
 
     
@@ -3376,6 +3448,12 @@ public interface LinkInterface {
     fun `nextPacket`(`now`: kotlin.Long): kotlin.ByteArray?
     
     /**
+     * Asks the other side for a sign of life, and returns how many times in a row that had no
+     * answer yet, with this one. Always 0 if the other side is too old to answer.
+     */
+    fun `ping`(): kotlin.UInt
+    
+    /**
      * Feeds one received packet. After an error the link is dead; close the connection.
      */
     fun `receive`(`packet`: kotlin.ByteArray, `now`: kotlin.Long): LinkUpdate
@@ -3539,6 +3617,23 @@ open class Link: Disposable, AutoCloseable, LinkInterface
         it,
         
         FfiConverterLong.lower(`now`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Asks the other side for a sign of life, and returns how many times in a row that had no
+     * answer yet, with this one. Always 0 if the other side is too old to answer.
+     */override fun `ping`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_link_ping(
+        it,
+        _status)
 }
     }
     )

@@ -1,6 +1,7 @@
 package org.nexus.app.ui.chats
 
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.clickable
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -55,6 +57,7 @@ import org.nexus.app.core.ChatsViewModel
 import org.nexus.app.core.Device
 import org.nexus.app.core.Message
 import org.nexus.app.core.keyPrefix
+import org.nexus.app.mesh.requestTitle
 import org.nexus.app.ui.ChatAvatar
 import org.nexus.app.ui.ConservationBanner
 import org.nexus.app.ui.DeviceBadge
@@ -64,6 +67,7 @@ import org.nexus.app.ui.MeshSwitch
 import org.nexus.app.ui.Notice
 import org.nexus.app.ui.RoutePill
 import org.nexus.app.ui.ScreenTitle
+import org.nexus.app.ui.mesh.NameDialog
 import org.nexus.app.ui.plainFieldColors
 import org.nexus.app.ui.timeLabel
 
@@ -77,8 +81,9 @@ fun ChatsScreen(
     draft: ContactDraft?,
     onDraft: (ContactDraft?) -> Unit,
     onScan: () -> Unit,
-    copied: String?,
+    copied: ContactDraft?,
     onCopied: () -> Unit,
+    onInvite: (ContactDraft) -> Unit,
     onOpen: (String) -> Unit,
 ) {
     val query by vm.query.collectAsStateWithLifecycle()
@@ -86,9 +91,11 @@ fun ChatsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val myCode by produceState("") { value = vm.contactCode() }
+    val profile by vm.profile.collectAsStateWithLifecycle()
+    val myLink = if (myCode.isEmpty()) "" else inviteLink(myCode, profile?.name.orEmpty())
     var showingCode by rememberSaveable { mutableStateOf(false) }
     draft?.let { AddContactDialog(vm, it, onDraft, onScan) { showingCode = true } }
-    if (showingCode) MyCodeSheet(myCode) { showingCode = false }
+    if (showingCode) MyCodeSheet(myLink) { showingCode = false }
 
     var invited by remember { mutableStateOf<PhoneContact?>(null) }
     val pick = rememberLauncherForActivityResult(PickPhoneNumber()) { uri ->
@@ -98,7 +105,7 @@ fun ChatsScreen(
         }
     }
     invited?.let {
-        PhoneSheet(it.name, it, invitation(myCode), onShare, qrCode = myCode) { invited = null }
+        PhoneSheet(it.name, it, invitation(myLink), onShare, qrLink = myLink) { invited = null }
     }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -138,17 +145,12 @@ fun ChatsScreen(
             shape = RoundedCornerShape(24.dp),
             colors = plainFieldColors(),
         )
-        if (copied != null) Notice("Add this friend?", "You copied a Nexus friend code. Key ${keyPrefix(copied.removePrefix("nexus:"))}", Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp), R.drawable.ic_add) {
+        if (copied != null) Notice(if (copied.name.isEmpty()) "Add this friend?" else "Add ${copied.name}?", "You copied a Nexus friend code. Key ${keyPrefix(copied.code.removePrefix("nexus:"))}", Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp), R.drawable.ic_add) {
             Row {
-                TextButton({
-                    scope.launch {
-                        val problem = vm.addContact(copied, "")
-                        if (problem == null) onCopied() else Toast.makeText(context, problem.replaceFirstChar(Char::uppercase), Toast.LENGTH_LONG).show()
-                    }
-                }) { Text("Add friend") }
+                TextButton({ onCopied(); onInvite(copied) }) { Text("Add friend") }
                 TextButton(onCopied) { Text("No thanks") }
             }
-        }
+        } else NamePrompt(profile?.name, vm::setName)
         if (device.paused) ConservationBanner(device, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp))
         MeshOffNotice(mesh, { onMesh(true) }, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp))
         val requests by vm.chats.collectAsStateWithLifecycle()
@@ -171,6 +173,27 @@ fun ChatsScreen(
     }
 }
 
+/** Asks once, and only if storage is open and there is no name. */
+@Composable
+private fun NamePrompt(name: String?, onSave: suspend (String) -> String?) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("ui", Context.MODE_PRIVATE) }
+    var asked by remember { mutableStateOf(prefs.getBoolean("name_asked", false)) }
+    var naming by rememberSaveable { mutableStateOf(false) }
+    fun done() {
+        prefs.edit { putBoolean("name_asked", true) }
+        asked = true
+        naming = false
+    }
+    if (naming) NameDialog("", { naming = false }) { if (it.isNotBlank() && onSave(it) == null) done() }
+    if (name == "" && !asked) Notice("What is your name?", "Friends see it in your invitations and requests.", Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp), R.drawable.ic_chat) {
+        Row {
+            TextButton({ naming = true }) { Text("Set name") }
+            TextButton(::done) { Text("Not now") }
+        }
+    }
+}
+
 /** Opening it is not possible before accepting, and the sender learns nothing until then. */
 @Composable
 private fun RequestRow(chat: Chat, onAccept: suspend (String) -> String?, onDecline: suspend (String) -> String?, modifier: Modifier) {
@@ -180,7 +203,7 @@ private fun RequestRow(chat: Chat, onAccept: suspend (String) -> String?, onDecl
     Row(modifier.fillMaxWidth().padding(16.dp, 10.dp), Arrangement.spacedBy(12.dp)) {
         ChatAvatar(chat)
         Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
-            Text(chat.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(requestTitle(listOf(chat.name)), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text("Wants to be friends. Anyone can use any name, so compare the key with them: ${keyPrefix(peerId)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             chat.messages.forEach { Text("“${it.text}”", style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis) }
             error?.let { Text(it.replaceFirstChar(Char::uppercase), color = MaterialTheme.colorScheme.error) }

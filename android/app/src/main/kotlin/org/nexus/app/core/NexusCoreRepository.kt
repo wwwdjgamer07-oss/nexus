@@ -1,6 +1,8 @@
 package org.nexus.app.core
 
 import android.util.Log
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -32,6 +34,8 @@ import org.nexus.app.core.ffi.deviceLimits
 import org.nexus.app.core.ffi.deviceProfile
 import org.nexus.app.core.ffi.powerMode
 
+const val SYNC_TAG = "NexusSync"
+
 /** The Rust core. It lives as long as the process, like the database connections it holds. */
 class NexusCoreRepository(
     scope: CoroutineScope,
@@ -54,18 +58,21 @@ class NexusCoreRepository(
     /** Of connected friends who share it. */
     val presence = MutableStateFlow<Map<String, Presence>>(emptyMap())
 
+    /** Whether the user has the app open. */
+    val onScreen = MutableStateFlow(false)
+    private var mailReady = false
+
     /** Changes when there may be something new to send. */
     val outgoing = MutableStateFlow(0)
     /** Changes when the user wrote a text. */
     val written = MutableStateFlow(0)
     private val meshChanges = Channel<Unit>(Channel.CONFLATED)
 
-    /** One call at a time, so an older snapshot never replaces a newer one. Guards the five below. */
+    /** One call at a time, so an older snapshot never replaces a newer one. Guards the four below. */
     private val dispatcher = Dispatchers.IO.limitedParallelism(1)
     private var core: Core? = null
     private var applied: DeviceLimits? = null
     private var typingIn: String? = null
-    private var onScreen = false
     private var records: Pair<List<ChatRecord>, StatusRecord>? = null
 
     init {
@@ -94,7 +101,7 @@ class NexusCoreRepository(
                 core = openCore(profile).also {
                     this.profile.value = it.ownProfile()
                     privacy.value = it.privacy()
-                    it.setOnScreen(onScreen)
+                    it.setOnScreen(onScreen.value)
                 }
                 applied = limits
             } else if (limits != applied) {
@@ -133,9 +140,8 @@ class NexusCoreRepository(
         outgoing.update { it + 1 }
     }
 
-    /** Whether the user has the app open. */
     suspend fun setOnScreen(on: Boolean) = withContext(dispatcher) {
-        onScreen = on
+        onScreen.value = on
         core?.setOnScreen(on)
         outgoing.update { it + 1 }
     }
@@ -206,6 +212,15 @@ class NexusCoreRepository(
 
     override suspend fun addContact(code: String, name: String) = change { it.addContact(code, name, now()) }
 
+    override suspend fun addInvited(code: String, name: String): String {
+        var chat = ""
+        change { chat = it.addInvited(code, name, now()) }
+        outgoing.update { it + 1 }
+        return chat
+    }
+
+    override suspend fun renameFriend(peerId: String, name: String) = change { it.renameFriend(peerId, name, now()) }
+
     override suspend fun contactCode() = withContext(dispatcher) { opened().contactCode() }
 
     override suspend fun setOwnName(name: String) {
@@ -244,7 +259,10 @@ class NexusCoreRepository(
     /** Whether friends out of range may be reached over the internet. Waits until storage is open. */
     suspend fun setMail(ready: Boolean, graceMs: Long) {
         device.first { it != null }
-        change { it.setMail(ready, graceMs.toUInt()) }
+        change {
+            it.setMail(ready, graceMs.toUInt())
+            mailReady = ready
+        }
     }
 
     /** One round through the mailboxes. It can take minutes, so it must not hold up everything else. */
@@ -295,20 +313,40 @@ class NexusCoreRepository(
     private fun publish() {
         val (chatRecords, status) = records ?: return
         val near = neighbours.value.associateBy { it.peerId }
-        val online = status.peers.filter { it.reach == Reach.INTERNET_SYNC }.map { it.id }.toSet()
+        val reach = status.peers.associate { it.id to it.reach }
         val relayed = neighbours.value.flatMap { it.relaysFor }.toSet()
         chats.value = chatRecords.map { chat ->
             val route = when {
                 chat.peerId in near -> Route.Direct
                 chat.peerId in relayed -> Route.Relayed
-                chat.peerId in online -> Route.Internet
+                reach[chat.peerId] == Reach.INTERNET_SYNC -> Route.Internet
+                reach[chat.peerId] == Reach.MESH_OUT_OF_REACH && mailReady -> Route.Switching
                 else -> Route.Queued
             }
+            if (chat.peerId != null) logRoute(chat.peerId, route)
             chat.toChat(route, near[chat.peerId], chat.peerId?.let(presence.value::get), privacy.value)
         }
         mesh.value = status.toMesh(near, relayed, radios.value)
     }
 }
+
+private val routes = ConcurrentHashMap<String, Route>()
+private val salt = Random.nextInt()
+
+/** Follow it with `adb logcat -s NexusSync`. Friends get a number that is different after each start, no name or key. */
+private fun logRoute(peerId: String, route: Route) {
+    val old = routes.put(peerId, route)
+    if (old != route) Log.d(SYNC_TAG, "friend %04x: ${old?.state ?: "START"} -> ${route.state}".format((peerId.hashCode() xor salt) and 0xffff))
+}
+
+private val Route.state
+    get() = when (this) {
+        Route.Direct -> "LOCAL_MESH"
+        Route.Relayed -> "LOCAL_MESH (relayed)"
+        Route.Switching -> "MESH_OUT_OF_REACH"
+        Route.Internet -> "INTERNET_SYNC"
+        Route.Queued -> "QUEUED"
+    }
 
 private fun ChatRecord.toChat(route: Route, link: Neighbour?, presence: Presence?, privacy: Privacy?) = Chat(
     id, name, route, unread.toInt(),

@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import org.nexus.app.core.ffi.Privacy
 import org.nexus.app.core.ffi.ProfileRecord
 import org.nexus.app.core.ffi.StickerRecord
+import org.nexus.app.ui.chats.ContactDraft
 
 /** Finishes even if the screen closes. Returns why it failed, or null. */
 private suspend fun ViewModel.attempt(action: suspend () -> Unit): String? = viewModelScope.async {
@@ -111,6 +112,14 @@ class ChatsViewModel(private val core: CoreRepository) : ViewModel() {
     suspend fun removeFile(messageId: String) = attempt { core.removeFile(messageId) }
 
     suspend fun contactCode() = core.contactCode()
+
+    val profile = core.profile
+
+    suspend fun setName(name: String) = attempt { core.setOwnName(name) }
+
+    suspend fun addInvited(invite: ContactDraft, onAdded: (chatId: String) -> Unit) = attempt { onAdded(core.addInvited(invite.code, invite.name)) }
+
+    suspend fun rename(peerId: String, name: String) = attempt { core.renameFriend(peerId, name) }
 
     /** Null once the user stops. */
     fun typing(chatId: String?) {

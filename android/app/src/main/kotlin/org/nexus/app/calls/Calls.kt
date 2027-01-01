@@ -37,6 +37,10 @@ private const val NO_DIRECT_LINK = "Direct call failed — send a voice note ins
 private val RECONNECT_TIMEOUT = 60.seconds
 private val SHOW_ENDED = 3.seconds
 
+/** The DHT carries about 8 kB of text, no sound. */
+const val OUT_OF_RANGE = "Out of range. Calls work only nearby, over the same Wi-Fi or Wi-Fi Direct. The internet relay carries texts only."
+private val SHOW_OUT_OF_RANGE = 10.seconds
+
 enum class CallPhase(val label: String) {
     Ringing("Incoming call"),
     Calling("Calling…"),
@@ -77,6 +81,7 @@ data class Call(
             CallPhase.Calling -> listOfNotNull(if (reached) "Ringing…" else phase.label, linking).joinToString("\n")
             CallPhase.Connecting -> linking ?: phase.label
             CallPhase.Ended -> ended ?: phase.label
+            CallPhase.Reconnecting -> "${phase.label}\n$OUT_OF_RANGE"
             else -> phase.label
         }
     }
@@ -281,7 +286,7 @@ class Calls(
                         HangupReason.DECLINED -> "Declined"
                         HangupReason.BUSY -> "${call.name} is on another call"
                         HangupReason.SAVING_BATTERY -> "${call.name}'s phone is saving battery. Try a voice call."
-                        HangupReason.FAILED -> if (path == null) NO_DIRECT_LINK else "Call failed"
+                        HangupReason.FAILED -> if (call.connectedAt != null) OUT_OF_RANGE else if (path == null) NO_DIRECT_LINK else "Call failed"
                         HangupReason.HUNG_UP -> if (call.phase == CallPhase.Ringing) "Missed call" else "Call ended"
                     },
                     null,
@@ -342,7 +347,7 @@ class Calls(
             }
             MediaState.Interrupted -> if (call.phase == CallPhase.Connected) {
                 update { copy(phase = CallPhase.Reconnecting) }
-                expire(RECONNECT_TIMEOUT) { end("Connection lost", HangupReason.FAILED) }
+                expire(RECONNECT_TIMEOUT) { end(OUT_OF_RANGE, HangupReason.FAILED) }
             }
         }
     }
@@ -372,7 +377,7 @@ class Calls(
         if (tell != null) send(CallSignal.Hangup(call.id, tell))
         update { copy(phase = CallPhase.Ended, ended = why, camera = false, remoteCamera = false) }
         clear()
-        expire(SHOW_ENDED) { _call.value = null }
+        expire(if (why == OUT_OF_RANGE) SHOW_OUT_OF_RANGE else SHOW_ENDED) { _call.value = null }
     }
 
     private fun clear() {

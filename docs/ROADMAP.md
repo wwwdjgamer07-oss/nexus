@@ -28,7 +28,7 @@ relay that its user has set up. Off by default. The user must see what leaves th
 Texts to a friend who is out of range wait in the public BitTorrent Mainline DHT. No server of ours
 is needed. Off by default ("Worldwide relay (DHT)" in Settings), stopped in Conservation mode.
 
-- **Failover.** A lost link counts as gone after 60 seconds. Then texts go over the internet: directly, or
+- **Failover.** A lost link counts as gone after about 4 seconds, and a silent Wi-Fi link is noticed after about 6. Then texts go over the internet: directly, or
   through a friend nearby who shares internet. When the friend is back in range, the mesh takes over at once.
 - **Mailboxes.** Each direction between two friends has one signed item, the index, at most 990 bytes.
   Its key comes from both friends' X25519 keys, the direction and the day, so only those two can find

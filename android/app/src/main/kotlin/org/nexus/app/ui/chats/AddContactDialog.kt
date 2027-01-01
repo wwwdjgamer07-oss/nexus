@@ -64,7 +64,8 @@ fun AddContactDialog(vm: ChatsViewModel, draft: ContactDraft, onDraft: (ContactD
             TextButton(
                 {
                     scope.launch {
-                        error = vm.addContact(contactCodeIn(draft.code) ?: draft.code, draft.name)
+                        val pasted = inviteIn(draft.code)
+                        error = if (draft.name.isBlank() && pasted != null) vm.addInvited(pasted) {} else vm.addContact(pasted?.code ?: draft.code, draft.name)
                         if (error == null) onDraft(null)
                     }
                 },
@@ -78,7 +79,7 @@ fun AddContactDialog(vm: ChatsViewModel, draft: ContactDraft, onDraft: (ContactD
 /** The code is public, so it may be copied and sent anywhere. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MyCodeSheet(code: String, onClose: () -> Unit) {
+fun MyCodeSheet(link: String, onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
@@ -88,7 +89,7 @@ fun MyCodeSheet(code: String, onClose: () -> Unit) {
             Alignment.CenterHorizontally,
         ) {
             Text("My QR code", style = MaterialTheme.typography.titleMedium)
-            if (code.isNotEmpty()) QrCode(inviteLink(code), "QR code that adds me on Nexus", 300.dp)
+            if (link.isNotEmpty()) QrCode(link, "QR code that adds me on Nexus", 300.dp)
             Text(
                 "Your friend scans this with their camera or in Nexus. Once your phones meet, you accept their request in Chats.",
                 style = MaterialTheme.typography.bodyMedium,
@@ -97,19 +98,19 @@ fun MyCodeSheet(code: String, onClose: () -> Unit) {
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton({
-                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Nexus invitation", inviteLink(code)))
+                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Nexus invitation", link))
                     // Newer versions say so themselves.
                     if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
-                }, enabled = code.isNotEmpty()) { Text("Copy link") }
+                }, enabled = link.isNotEmpty()) { Text("Copy link") }
                 Button({
                     scope.launch {
                         try {
-                            context.startActivity(Intent.createChooser(context.inviteWithQr(code, invitation(code)), null))
+                            context.startActivity(Intent.createChooser(context.inviteWithQr(link, invitation(link)), null))
                         } catch (_: IOException) {
                             Toast.makeText(context, "No space left for the picture.", Toast.LENGTH_LONG).show()
                         }
                     }
-                }, enabled = code.isNotEmpty()) { Text("Share") }
+                }, enabled = link.isNotEmpty()) { Text("Share") }
             }
         }
     }

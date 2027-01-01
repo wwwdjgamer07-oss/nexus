@@ -631,4 +631,66 @@ pub(super) mod tests {
         assert_eq!((b_chat.wallpaper, b_chat.keep_hours), (3, 0));
         drop(b);
     }
+
+    #[test]
+    fn an_invitation_names_the_friend_until_they_speak_for_themselves() {
+        let (a, b) = (open(&dir("invite-a")), open(&dir("invite-b")));
+        b.set_own_name("Deepthan".into()).unwrap();
+        assert!(b.set_own_name("x".repeat(33)).is_err());
+        let to_b = a
+            .add_invited(b.contact_code(), " Deep\u{202e}than ".into(), 0)
+            .unwrap();
+        assert_eq!(chat(&a, 0).name, "Deepthan");
+        // Opening the link again, or another one, changes nothing.
+        let again = a.add_invited(b.contact_code(), "Eve".into(), 0).unwrap();
+        assert_eq!((again, chat(&a, 0).name.as_str()), (to_b, "Deepthan"));
+        for own in [a.contact_code(), "nexus:00".into()] {
+            assert!(a.add_invited(own, String::new(), 0).is_err());
+        }
+
+        // The other side sees a request with a name, at once.
+        a.set_own_name("Ann".into()).unwrap();
+        let (la, lb) = meet(&a, &b, 1);
+        assert_eq!(
+            (chat(&b, 1).name.as_str(), chat(&b, 1).request),
+            ("Ann", true)
+        );
+        // Names follow until the user gives one, and again after taking that back.
+        let rename = |name: &str, at| {
+            b.set_own_name(name.into()).unwrap();
+            run(&la, &lb, at);
+            chat(&a, at).name
+        };
+        assert_eq!(rename("Deep", 2), "Deep");
+        let id = to_hex(&b.identity.peer_id());
+        a.rename_friend(id.clone(), "Neighbour".into(), 3).unwrap();
+        assert_eq!(rename("Deepthan", 3), "Neighbour");
+        a.rename_friend(id, String::new(), 4).unwrap();
+        assert_eq!(chat(&a, 4).name, "Deepthan");
+        assert_eq!(rename("Dee", 5), "Dee");
+        assert!(a.rename_friend("00".repeat(32), "X".into(), 5).is_err());
+
+        // Without a name, and for somebody who already asked: their own words win.
+        let c = open(&dir("invite-c"));
+        c.add_invited(a.contact_code(), String::new(), 6).unwrap();
+        assert_eq!(chat(&c, 6).name, "Nexus user");
+        b.add_invited(a.contact_code(), "Mallory".into(), 6)
+            .unwrap();
+        assert_eq!(
+            (chat(&b, 6).name.as_str(), chat(&b, 6).request),
+            ("Ann", false)
+        );
+    }
+
+    #[test]
+    fn a_dead_link_is_noticed_but_an_old_version_is_not_taken_for_dead() {
+        let (a, b, ..) = friends("ping");
+        let (la, lb) = meet(&a, &b, 0);
+        // Nothing is known about the other side before its first answer.
+        assert_eq!((la.ping(), la.ping()), (0, 0));
+        run(&la, &lb, 1);
+        assert_eq!((la.ping(), la.ping(), la.ping()), (1, 2, 3));
+        run(&la, &lb, 2);
+        assert_eq!(la.ping(), 1);
+    }
 }

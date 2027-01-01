@@ -4,33 +4,41 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /** This phone's own way to the internet, over mobile data or Wi-Fi. */
 class Internet(context: Context) {
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
 
-    /** True while Android has checked that the internet really answers. */
-    val online = callbackFlow {
+    private val capabilities = callbackFlow<NetworkCapabilities?> {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                trySend(capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+                trySend(capabilities)
             }
 
             override fun onLost(network: Network) {
-                trySend(false)
+                trySend(null)
             }
         }
-        trySend(false)
+        trySend(null)
         connectivity.registerDefaultNetworkCallback(callback)
         awaitClose { connectivity.unregisterNetworkCallback(callback) }
+    }
+
+    /** True while Android has checked that the internet really answers. */
+    val online = capabilities.map { it?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true }.distinctUntilChanged()
+
+    /** True while there may be internet. After a change of network, the check takes a while, or fails although much works. */
+    val connected = capabilities.map {
+        it?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true && !it.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
     }.distinctUntilChanged()
 
     /** Blocks. Refuses everything that is not on the public internet, like the router at home. */

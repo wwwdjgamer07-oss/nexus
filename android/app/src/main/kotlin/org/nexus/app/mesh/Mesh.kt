@@ -16,6 +16,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -24,6 +25,7 @@ import org.nexus.app.core.Neighbour
 import org.nexus.app.core.NexusCoreRepository
 import org.nexus.app.core.Radio
 import org.nexus.app.core.RadioState
+import org.nexus.app.core.SYNC_TAG
 import org.nexus.app.core.ffi.CallSignal
 import org.nexus.app.core.ffi.CoreException
 import org.nexus.app.core.ffi.Link
@@ -42,6 +44,10 @@ private val TICK = 30.seconds
 
 /** Peers say hello every 5 minutes, so two missed ones mean the link is dead. */
 private val IDLE_TIMEOUT = 11.minutes
+
+/** Between signs of life on Wi-Fi while the app is open. The third without an answer ends the link, so after about 6 seconds. */
+private val HEARTBEAT = 2.seconds
+private const val MAX_UNANSWERED = 2u
 
 private val NO_WIFI = WifiOffer("", "")
 
@@ -219,10 +225,8 @@ class Mesh(private val core: NexusCoreRepository) {
             pipe.close()
             link?.close()
             val gone = synchronized(entries) { core.presence.value.keys - entries.map { it.peerId }.toSet() }
-            if (gone.isNotEmpty()) {
-                core.presence.update { it - gone }
-                core.onMeshChange() // the core noted when they were last seen
-            }
+            core.presence.update { it - gone }
+            core.onMeshChange() // the core noted when they were last seen, and that they may be out of range
         }
     }
 
@@ -238,6 +242,18 @@ class Mesh(private val core: NexusCoreRepository) {
                 }
                 withTimeoutOrNull(untilNext(TICK)) { wake.receive() } // all links at the same moment
             }
+        }
+        // Bluetooth notices by itself when the other phone is gone. TCP can take many minutes.
+        if (pipe.radio != Radio.Ble) launch {
+            var unanswered = 0u
+            while (unanswered <= MAX_UNANSWERED) {
+                if (core.onScreen.value || unanswered > 1u) delay(HEARTBEAT)
+                else withTimeoutOrNull(untilNext(TICK)) { core.onScreen.first { it } }
+                unanswered = link.ping()
+                wake.trySend(Unit)
+            }
+            Log.d(SYNC_TAG, "${pipe.radio} link gives no sign of life")
+            pipe.close() // also frees a blocked write
         }
         val handshakeLimit = launch {
             delay(HANDSHAKE_TIMEOUT)
@@ -278,6 +294,7 @@ class Mesh(private val core: NexusCoreRepository) {
             }
             wake.trySend(Unit)
         }
+        pipe.close() // a blocked write cannot be cancelled
         coroutineContext.cancelChildren()
     }
 

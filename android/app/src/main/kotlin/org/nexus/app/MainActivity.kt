@@ -38,7 +38,8 @@ import org.nexus.app.ui.MeshSwitch
 import org.nexus.app.ui.NexusApp
 import org.nexus.app.ui.calls.CallActions
 import org.nexus.app.ui.calls.showsVideo
-import org.nexus.app.ui.chats.contactCodeIn
+import org.nexus.app.ui.chats.ContactDraft
+import org.nexus.app.ui.chats.inviteIn
 import org.nexus.app.ui.theme.NexusTheme
 
 private val NexusTheme.windowTheme
@@ -106,15 +107,15 @@ class MainActivity : ComponentActivity() {
         intent.removeExtra(ANSWER)
     }
 
-    private var invited by mutableStateOf<String?>(null)
-    private var copied by mutableStateOf<String?>(null)
+    private var invited by mutableStateOf<ContactDraft?>(null)
+    private var copied by mutableStateOf<ContactDraft?>(null)
 
-    /** An invitation link. Any app or page can open one, so the user always confirms. */
+    /** An invitation link. It adds the friend without asking, as the user wants, so the chat then opens to show it. */
     private fun inviteFrom(intent: Intent) {
         val link = intent.data ?: return
         // From the list of recent apps, Android repeats the old link.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        invited = contactCodeIn(link.toString())
+        invited = inviteIn(link.toString())
         if (invited == null) explain("This invitation link is damaged. Ask your friend to send it again.")
     }
 
@@ -130,7 +131,7 @@ class MainActivity : ComponentActivity() {
         if (secret || !about.hasMimeType("text/*")) return
         val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString() ?: return
         // The link that opened the app is the same invitation.
-        if (invited == null && "nexus:" in text) copied = contactCodeIn(text)
+        if (invited == null && "nexus:" in text) copied = inviteIn(text)
     }
 
     override fun onNewIntent(intent: Intent) {

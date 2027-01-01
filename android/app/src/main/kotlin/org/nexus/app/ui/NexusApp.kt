@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -40,6 +41,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
 import org.nexus.app.R
 import org.nexus.app.calls.Call
 import org.nexus.app.calls.WebRtcMedia
@@ -64,6 +66,7 @@ import org.nexus.app.ui.chats.ContactDraft
 import org.nexus.app.ui.chats.ConversationScreen
 import org.nexus.app.ui.chats.ScanScreen
 import org.nexus.app.ui.chats.contactCodeIn
+import org.nexus.app.ui.chats.inviteIn
 import org.nexus.app.ui.mesh.MeshScreen
 import org.nexus.app.ui.settings.SettingsScreen
 import org.nexus.app.ui.settings.StarredScreen
@@ -90,11 +93,11 @@ fun NexusApp(
     call: Call?,
     media: () -> WebRtcMedia?,
     callActions: CallActions,
-    /** Code from a link that was opened, until [onInvited]. */
-    invited: String?,
+    /** From a link that was opened, until [onInvited]. */
+    invited: ContactDraft?,
     onInvited: () -> Unit,
-    /** Code found in the clipboard after installing, until [onCopied]. */
-    copied: String?,
+    /** Found in the clipboard after installing, until [onCopied]. */
+    copied: ContactDraft?,
     onCopied: () -> Unit,
     theme: NexusTheme,
     onTheme: (NexusTheme) -> Unit,
@@ -119,9 +122,9 @@ private fun Screens(
     call: Call?,
     media: () -> WebRtcMedia?,
     callActions: CallActions,
-    invited: String?,
+    invited: ContactDraft?,
     onInvited: () -> Unit,
-    copied: String?,
+    copied: ContactDraft?,
     onCopied: () -> Unit,
     theme: NexusTheme,
     onTheme: (NexusTheme) -> Unit,
@@ -150,6 +153,13 @@ private fun Screens(
         if (granted) scanning = true
         else Toast.makeText(context, "Scanning needs the camera. Allow it for Nexus in the phone's settings, or paste the code.", Toast.LENGTH_LONG).show()
     }
+    val scope = rememberCoroutineScope()
+    /** Straight to the chat, without a question. */
+    fun addInvited(invite: ContactDraft) {
+        scope.launch {
+            chatsVm.addInvited(invite) { openChat = it }?.let { Toast.makeText(context, it.replaceFirstChar(Char::uppercase), Toast.LENGTH_LONG).show() }
+        }
+    }
     // Null until storage is open.
     val open = device != null
     LaunchedEffect(invited, open) {
@@ -158,9 +168,10 @@ private fun Screens(
         sharing = false
         starred = false
         openChat = null
+        draft = null
         tab = Tab.Chats
-        if (invited == chatsVm.contactCode()) Toast.makeText(context, "This is your own link. Send it to a friend.", Toast.LENGTH_LONG).show()
-        else draft = ContactDraft(code = invited)
+        if (invited.code == chatsVm.contactCode()) Toast.makeText(context, "This is your own link. Send it to a friend.", Toast.LENGTH_LONG).show()
+        else addInvited(invited)
         onInvited()
     }
     // A video call needs the camera itself.
@@ -187,8 +198,9 @@ private fun Screens(
                 }
             },
             onFound = {
-                draft = ContactDraft(draft?.name.orEmpty(), contactCodeIn(it).orEmpty())
+                draft = null
                 scanning = false
+                inviteIn(it)?.let(::addInvited)
             },
             onBack = { scanning = false },
         )
@@ -212,6 +224,7 @@ private fun Screens(
             ConversationScreen(
                 chat,
                 vm = chatsVm,
+                relay = relay,
                 shown = shown,
                 onShown = { shown = null },
                 onBack = { openChat = null },
@@ -227,7 +240,7 @@ private fun Screens(
                 onCall = { video -> chat.peerId?.let { callActions.start(it, video) } },
             )
         } else {
-            device?.let { Tabs(core, gateway, relay, meshWifi, mesh, onMesh, tab, { tab = it }, chats.count { c -> c.unread > 0 || c.request }, it, deviceVm, chatsVm, theme, onTheme, { sharing = true }, { starred = true }, draft, { d -> draft = d }, { if (context.granted(Manifest.permission.CAMERA)) scanning = true else askCamera.launch(Manifest.permission.CAMERA) }, copied, onCopied) { c -> openChat = c } }
+            device?.let { Tabs(core, gateway, relay, meshWifi, mesh, onMesh, tab, { tab = it }, chats.count { c -> c.unread > 0 || c.request }, it, deviceVm, chatsVm, theme, onTheme, { sharing = true }, { starred = true }, draft, { d -> draft = d }, { if (context.granted(Manifest.permission.CAMERA)) scanning = true else askCamera.launch(Manifest.permission.CAMERA) }, copied, onCopied, ::addInvited) { c -> openChat = c } }
         }
     }
     if (call != null) CallScreen(call, chats.find { it.peerId == call.peerId }, media, device?.paused == true, callActions)
@@ -254,8 +267,9 @@ private fun Tabs(
     draft: ContactDraft?,
     onDraft: (ContactDraft?) -> Unit,
     onScan: () -> Unit,
-    copied: String?,
+    copied: ContactDraft?,
     onCopied: () -> Unit,
+    onInvite: (ContactDraft) -> Unit,
     onOpenChat: (String) -> Unit,
 ) {
     Scaffold(
@@ -281,7 +295,7 @@ private fun Tabs(
     ) { inner ->
         Box(Modifier.padding(inner).consumeWindowInsets(inner).imePadding()) {
             when (tab) {
-                Tab.Chats -> ChatsScreen(chatsVm, device, mesh, onMesh, onShare, draft, onDraft, onScan, copied, onCopied, onOpenChat)
+                Tab.Chats -> ChatsScreen(chatsVm, device, mesh, onMesh, onShare, draft, onDraft, onScan, copied, onCopied, onInvite, onOpenChat)
                 Tab.Mesh -> MeshScreen(viewModel { MeshViewModel(core) }, gateway, meshWifi, device, mesh, onMesh)
                 Tab.Ai -> CommunityAiScreen(viewModel { CommunityAiViewModel(core) }, device)
                 Tab.Settings -> SettingsScreen(deviceVm, relay, device, theme, onTheme, onShare, viewModel { ProfileViewModel(core) }, onStarred)

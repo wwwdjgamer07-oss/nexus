@@ -21,6 +21,7 @@ import org.nexus.app.mesh.Mesh
 import org.nexus.app.mesh.MeshWifi
 import org.nexus.app.mesh.OwnDht
 import org.nexus.app.mesh.WorldRelay
+import org.nexus.app.mesh.announceRequests
 import org.nexus.app.ui.chats.openedFiles
 import org.nexus.app.ui.chats.sharedQr
 
@@ -52,7 +53,7 @@ class NexusApplication : Application() {
     val relay by lazy {
         val on = MutableStateFlow(prefs.getBoolean("relay", false))
         scope.launch { on.collect { prefs.edit { putBoolean("relay", it) } } }
-        WorldRelay(scope, core, gateway, internet.online, on, callEffects.onScreen, openDht = ::OwnDht)
+        WorldRelay(scope, core, gateway, internet.online, on, callEffects.onScreen, connected = internet.connected, openDht = ::OwnDht)
     }
 
     /** On while the share screen runs a hotspot. Most phones cannot do Wi-Fi Direct at the same time. */
@@ -69,6 +70,7 @@ class NexusApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         scope.launch { callEffects.onScreen.collect(core::setOnScreen) }
+        scope.launch { announceRequests(core, callEffects.onScreen) }
         // Files opened earlier were decrypted for other apps.
         scope.launch(Dispatchers.IO) {
             openedFiles.deleteRecursively()

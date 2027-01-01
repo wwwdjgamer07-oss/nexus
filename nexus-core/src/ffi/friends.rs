@@ -3,7 +3,10 @@
 
 use std::sync::atomic::Ordering;
 
-use super::{Core, CoreError, MAX_NAME_CHARS, Result, from_hex, lock, to_hex};
+use super::{
+    Core, CoreError, MAX_NAME_CHARS, MAX_OWN_NAME_CHARS, Result, from_hex, lock, parse_contact,
+    to_hex,
+};
 use crate::crypto::PeerId;
 use crate::db::{FriendRequest, Id, Peer, PrivateDb};
 
@@ -33,11 +36,63 @@ impl Core {
     /// Empty hides the name.
     pub fn set_own_name(&self, name: String) -> Result<()> {
         let name = clean_name(&name);
-        if name.chars().count() > MAX_NAME_CHARS {
+        if name.chars().count() > MAX_OWN_NAME_CHARS {
             return Err(CoreError::InvalidName);
         }
         lock(&self.private).set_own_name(&name)?;
         self.announce();
+        Ok(())
+    }
+
+    /// Adds the friend from an invitation and returns the conversation ID. `name` is what the link
+    /// says; what they say themselves once they meet replaces it. A friend stays as they are.
+    pub fn add_invited(&self, code: String, name: String, now: i64) -> Result<String> {
+        let (id, x25519_public) = parse_contact(&code).ok_or(CoreError::InvalidContact)?;
+        if id == self.identity.peer_id() {
+            return Err(CoreError::InvalidContact);
+        }
+        let private = lock(&self.private);
+        let known = private.peer(&id)?;
+        if known.as_ref().is_some_and(|p| p.trusted)
+            && let Some(chat) = private.conversation_with(&id)?
+        {
+            return Ok(to_hex(&chat));
+        }
+        let name: String = clean_name(&name).chars().take(MAX_OWN_NAME_CHARS).collect();
+        // Their request came from themselves; anyone could have changed the link.
+        let shown = match &known {
+            Some(asked) if asked.display_name != UNNAMED => &asked.display_name,
+            _ if name.is_empty() => UNNAMED,
+            _ => &name,
+        };
+        let chat = private.atomic(|| {
+            let chat = self.befriend(&private, id, x25519_public, shown, now)?;
+            if shown != UNNAMED {
+                private.set_friend_name(&id, shown)?;
+            }
+            Ok::<_, CoreError>(chat)
+        })?;
+        Ok(to_hex(&chat))
+    }
+
+    /// What the user calls a friend. Empty goes back to what they call themselves.
+    pub fn rename_friend(&self, peer_id: String, name: String, now: i64) -> Result<()> {
+        let id = from_hex(&peer_id).ok_or(CoreError::UnknownSender)?;
+        let name = clean_name(&name);
+        if name.chars().count() > MAX_NAME_CHARS {
+            return Err(CoreError::InvalidName);
+        }
+        let private = lock(&self.private);
+        let peer = private
+            .peer(&id)?
+            .filter(|p| p.trusted)
+            .ok_or(CoreError::UnknownSender)?;
+        let name = match private.friend_name(&id)? {
+            _ if !name.is_empty() => name,
+            Some(own) => own,
+            None => UNNAMED.into(),
+        };
+        self.befriend(&private, id, peer.x25519_public, &name, now)?;
         Ok(())
     }
 

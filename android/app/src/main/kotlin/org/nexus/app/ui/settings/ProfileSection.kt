@@ -56,13 +56,13 @@ import org.nexus.app.ui.chats.Crop
 import org.nexus.app.ui.chats.CropSquare
 import org.nexus.app.ui.chats.decodePhoto
 import org.nexus.app.ui.chats.drawCropped
+import org.nexus.app.ui.chats.short
 import org.nexus.app.ui.chats.square
 import org.nexus.app.ui.chats.webpUnder
 import org.nexus.app.ui.initials
 
 private const val EDGE = 256
 private const val MAX_BYTES = 25_000
-private const val MAX_NAME = 64
 private const val MAX_ABOUT = 140
 
 private val COLORS = listOf(0xFF2563EB, 0xFF7C3AED, 0xFFDB2777, 0xFFDC2626, 0xFFEA580C, 0xFF16A34A, 0xFF0D9488, 0xFF475569).map(::Color)
@@ -112,7 +112,7 @@ private fun ProfileRecord.picture() = remember(this) { avatar?.let { BitmapFacto
 private fun ProfileEditor(profile: ProfileRecord, onSave: suspend (ProfileRecord) -> String?, onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf(profile.name) }
+    var name by remember { mutableStateOf(profile.name.short()) }
     var about by remember { mutableStateOf(profile.about) }
     var avatar by remember { mutableStateOf(profile.avatar) }
     var photo by remember { mutableStateOf<Bitmap?>(null) }
@@ -165,7 +165,7 @@ private fun ProfileEditor(profile: ProfileRecord, onSave: suspend (ProfileRecord
                     Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { face = null; draw() }.semantics { contentDescription = "Initials" }, Alignment.Center) { Text("Ab") }
                     FACES.forEach { Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { face = it; draw() }, Alignment.Center) { Text(it, fontSize = 24.sp) } }
                 }
-                OutlinedTextField(name, { name = it.take(MAX_NAME) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+                OutlinedTextField(name, { if (it.short() == it) name = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
                 OutlinedTextField(about, { about = it.take(MAX_ABOUT) }, Modifier.fillMaxWidth(), label = { Text("About") }, maxLines = 3)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }

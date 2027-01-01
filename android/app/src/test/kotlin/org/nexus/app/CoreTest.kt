@@ -85,20 +85,24 @@ import org.nexus.app.mesh.SocketPipe
 import org.nexus.app.mesh.WorldRelay
 import org.nexus.app.mesh.isPublic
 import org.nexus.app.mesh.parseTarget
+import org.nexus.app.mesh.requestTitle
 import org.nexus.app.mesh.sameNetwork
 import org.nexus.app.mesh.wifiNeeded
 import org.nexus.app.share.GuestRoom
 import org.nexus.app.share.ShareServer
 import org.nexus.app.share.wifiQr
+import org.nexus.app.ui.chats.ContactDraft
 import org.nexus.app.ui.chats.animatedWebp
 import org.nexus.app.ui.chats.contactCodeIn
 import org.nexus.app.ui.chats.decodeQr
 import org.nexus.app.ui.chats.invitation
+import org.nexus.app.ui.chats.inviteIn
 import org.nexus.app.ui.chats.inviteLink
 import org.nexus.app.ui.chats.isStuck
 import org.nexus.app.ui.chats.photoSize
 import org.nexus.app.ui.chats.whatsAppLink
 import org.nexus.app.ui.qrSquares
+import org.nexus.app.ui.transportLabel
 
 /** Runs the Kotlin repository against the real Rust core, built for this computer. */
 class CoreTest {
@@ -938,6 +942,75 @@ class CoreTest {
         bob.repo.chats.until { "near again" in texts(bob) }
         assertEquals(listOf("near again", "secret 1", "secret 2", "secret 3", "secret answer"), texts(bob).sorted())
         assertEquals(5, texts(alice).size)
+    }
+
+    /** Nobody closes anything: the packets just stop arriving, as when somebody walks away from the Wi-Fi. */
+    @Test
+    fun theInternetTakesOverSecondsAfterAWifiLinkGoesSilent() = runBlocking<Unit> {
+        val (alice, bob) = start() to start()
+        val chat = befriend(alice, bob)
+        val dht = FakeDht()
+        val yes = MutableStateFlow(true)
+        for (phone in listOf(alice, bob)) {
+            phone.repo.setOnScreen(true)
+            val gateway = Gateway(scope, phone.repo, phone.mesh, yes, MutableStateFlow(false)) { _, _ -> throw IOException("no web here") }
+            WorldRelay(scope, phone.repo, gateway, yes, MutableStateFlow(true), yes) { dht }
+        }
+        var gone = false
+        fun wire() = (Channel<ByteArray>(8) to Channel<ByteArray>(8)).also { (from, to) -> scope.launch { for (packet in from) if (!gone) to.send(packet) } }
+        val (there, back) = wire() to wire()
+        scope.launch { alice.mesh.serve(TestPipe(Radio.Lan, true, back.second, there.first)) }
+        scope.launch { bob.mesh.serve(TestPipe(Radio.Lan, false, there.second, back.first)) }
+        alice.repo.chats.until { it.single().onWifi }
+        delay(5.seconds)
+        assertEquals("a quiet link stays", Route.Direct, alice.repo.chats.value.single().route)
+
+        gone = true
+        alice.repo.send(chat, "on my way out")
+        alice.repo.chats.until { it.single().route == Route.Switching }
+        alice.repo.chats.until { it.single().route == Route.Internet }
+        withTimeout(25_000) { bob.repo.chats.first { it.single().messages.isNotEmpty() } }
+        withTimeout(25_000) { alice.repo.chats.first { it.single().messages.single().delivery == Delivery.DELIVERED } }
+    }
+
+    @Test
+    fun theHeaderSaysHowMessagesTravel() {
+        fun label(route: Route, relay: RelayState = RelayState.Own, wifi: Boolean = false, failing: Boolean = false) = transportLabel(route, wifi, relay, failing)
+        assertEquals("Mesh · BT", label(Route.Direct))
+        assertEquals("Mesh · Wi-Fi", label(Route.Direct, wifi = true))
+        assertEquals("Switching to Internet…", label(Route.Switching))
+        assertEquals("Internet Relay (DHT)", label(Route.Internet))
+        assertEquals("Via Friend's Gateway", label(Route.Internet, RelayState.Friend))
+        assertEquals("Waiting for Internet", label(Route.Internet, failing = true))
+        assertEquals("Waiting for Internet", label(Route.Queued, RelayState.NoInternet))
+        assertEquals("DHT Off", label(Route.Queued, RelayState.Off))
+    }
+
+    @Test
+    fun invitationsCarryTheNameAndAddTheFriendAtOnce() = runBlocking<Unit> {
+        val (alice, bob) = start() to start()
+        for (name in listOf("Deepthan", "दीप & तन 👋", "A+B #1?")) {
+            val code = bob.repo.contactCode()
+            val link = inviteLink(code, name)
+            assertEquals(ContactDraft(name, code), inviteIn(link))
+            assertEquals(ContactDraft(name, code), inviteIn(photo(invitation(link), 4, true)!!))
+        }
+        val code = bob.repo.contactCode()
+        assertEquals("", inviteIn(inviteLink(code))!!.name)
+        assertEquals("", inviteIn("nexus://add?code=$code&name=%")!!.name)
+        assertEquals("👋".repeat(32), inviteIn(inviteLink(code, "\u202e" + "👋".repeat(40)))!!.name)
+
+        bob.repo.setOwnName("Deepthan")
+        alice.repo.setOwnName("Ann")
+        val chat = alice.repo.addInvited(code, "Deepthan")
+        assertEquals(chat to "Deepthan", alice.repo.chats.value.single().let { it.id to it.name })
+        assertEquals(chat, alice.repo.addInvited(code, "Eve"))
+        connect(alice, bob)
+        val request = bob.repo.chats.until { it.isNotEmpty() }.single()
+        assertEquals("Ann is requesting", requestTitle(listOf(request.name)))
+        bob.repo.requestFriend(request.peerId!!)
+        bob.repo.renameFriend(request.peerId, "Annie")
+        assertEquals("Annie", bob.repo.chats.value.single().name)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

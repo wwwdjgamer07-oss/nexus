@@ -33,6 +33,8 @@ const HEADER: usize = 16 + 8;
 /// With its envelope this still fits one Noise message; checked in `link.rs`.
 const MAX_TEXT: usize = 65_000;
 const MAX_NAME_CHARS: usize = 64;
+/// Shorter than what is accepted, because earlier versions allowed more.
+const MAX_OWN_NAME_CHARS: usize = 32;
 // shortcut: chats() returns this many messages each, add paging before histories get longer
 const MESSAGES_PER_CHAT: u32 = 200;
 const CONTACT_PREFIX: &str = "nexus:";
@@ -46,7 +48,7 @@ pub enum CoreError {
     WrongKey,
     #[error("this contact code is not valid")]
     InvalidContact,
-    #[error("a name can have up to 64 characters")]
+    #[error("this name is too long")]
     InvalidName,
     #[error("a message needs 1 to {MAX_TEXT} bytes")]
     InvalidMessage,

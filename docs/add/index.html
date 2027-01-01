@@ -48,8 +48,16 @@ function read() {
   return found && 'nexus:' + found[1].toLowerCase()
 }
 
+// Anyone can change a link, so the name is shown as plain text, without characters that reorder it.
+function readName() {
+  const found = /[?&#]name=([^&#\s]*)/.exec(location.hash + '&' + location.search)
+  try { return [...decodeURIComponent(found ? found[1] : '').replace(/[\p{Cc}\p{Cf}]/gu, '').trim()].slice(0, 32).join('') } catch { return '' }
+}
+
 function show() {
   const code = read()
+  const name = readName()
+  const more = name && '&name=' + encodeURIComponent(name)
   $('copy').hidden = !code
   $('manual').hidden = true
   if (!code) {
@@ -57,7 +65,8 @@ function show() {
     $('status').textContent = location.hash || location.search ? 'This invitation link is damaged. Ask your friend to send it again.' : ''
     return
   }
-  const open = () => { location.href = 'nexus://add?code=' + encodeURIComponent(code) }
+  document.title = $('title').textContent = name ? `Add ${name} on NEXUS` : 'Add me on NEXUS'
+  const open = () => { location.href = 'nexus://add?code=' + encodeURIComponent(code) + more }
   if (!/Android/i.test(navigator.userAgent)) {
     $('intro').textContent = 'NEXUS is for Android phones. Open this link, or scan the QR code, on one.'
   } else {
@@ -66,10 +75,10 @@ function show() {
   }
   $('copy').onclick = async () => {
     try {
-      await navigator.clipboard.writeText(code)
+      await navigator.clipboard.writeText(code + more)
       $('status').textContent = 'Friend code copied. If NEXUS did not open, install it: it offers to add your friend when you first open it.'
     } catch {
-      $('manual').value = code
+      $('manual').value = code + more
       $('manual').hidden = false
       $('manual').select()
       $('status').textContent = 'Copy this code yourself, then add it in NEXUS under Chats, +, Add contact.'

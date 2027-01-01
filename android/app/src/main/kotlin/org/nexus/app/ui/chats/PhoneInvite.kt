@@ -40,6 +40,7 @@ import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import java.io.File
 import java.io.IOException
+import java.net.URLDecoder
 import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -65,10 +66,11 @@ fun Context.readPhoneContact(uri: Uri): PhoneContact? =
     }
 
 /** Works in the phone's camera, in any browser and in the scanner of Nexus. */
-fun inviteLink(code: String) = "$NEXUS_ADD_URL#$code"
+fun inviteLink(code: String, name: String = "") =
+    "$NEXUS_ADD_URL#$code" + if (name.isEmpty()) "" else "&name=${URLEncoder.encode(name, "UTF-8").replace("+", "%20")}"
 
-fun invitation(code: String) =
-    "Add me on NEXUS — chat offline with no internet! Scan this QR code or tap the link to get the app & add me as a friend:\n${inviteLink(code)}"
+fun invitation(link: String) =
+    "Add me on NEXUS — chat offline with no internet! Scan this QR code or tap the link to get the app & add me as a friend:\n$link"
 
 /** 128 bytes in hex. */
 private val CODE = Regex("(?<![0-9a-fA-F])[0-9a-fA-F]{256}(?![0-9a-fA-F])")
@@ -77,14 +79,33 @@ private val CODE = Regex("(?<![0-9a-fA-F])[0-9a-fA-F]{256}(?![0-9a-fA-F])")
 // In a link, the colon may be written as %3A, which ends in a hex digit.
 fun contactCodeIn(text: String) = CODE.find(text.replace("%3A", ":", ignoreCase = true))?.let { "nexus:${it.value.lowercase()}" }?.takeIf(::isContactCode)
 
+private val NAME = Regex("[?&]name=([^&#\\s]*)")
+
+/** Names longer than this are cut. */
+const val MAX_NAME = 32
+
+fun String.short() = if (codePointCount(0, length) <= MAX_NAME) this else substring(0, offsetByCodePoints(0, MAX_NAME))
+
+/** What a link or QR code says: the code, and the name if there is one. Anyone can change the name on the way. */
+fun inviteIn(text: String): ContactDraft? {
+    val code = contactCodeIn(text) ?: return null
+    val name = try {
+        URLDecoder.decode(NAME.find(text)?.groupValues?.get(1).orEmpty(), "UTF-8")
+    } catch (_: IllegalArgumentException) {
+        ""
+    }
+    // Nothing that could hide or reorder the text around it.
+    return ContactDraft(name.filterNot { it.isISOControl() || it.category == CharCategory.FORMAT }.trim().short(), code)
+}
+
 /** One picture of the user's public code, for the app it is shared with. Emptied whenever Nexus starts. */
 val Context.sharedQr get() = File(cacheDir, "shared_qr")
 
 private const val QR_CELL = 12
 
 /** The user's invitation link as a picture that explains itself, with [text]. */
-suspend fun Context.inviteWithQr(code: String, text: String): Intent = withContext(Dispatchers.IO) {
-    val squares = qrSquares(inviteLink(code))
+suspend fun Context.inviteWithQr(link: String, text: String): Intent = withContext(Dispatchers.IO) {
+    val squares = qrSquares(link)
     val size = squares.width * QR_CELL
     val pixels = IntArray(size * size) { if (squares[it % size / QR_CELL, it / size / QR_CELL]) Color.BLACK else Color.WHITE }
     // Always the same name, so old pictures never pile up.
@@ -132,11 +153,11 @@ private fun Context.composeSms(number: String, text: String) = try {
 
 /**
  * Ways to reach somebody outside Nexus. Without a [contact], the other app asks who it is for.
- * With a [qrCode], WhatsApp gets it as a picture too.
+ * With a [qrLink], WhatsApp gets it as a picture too.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PhoneSheet(title: String, contact: PhoneContact?, initial: String, onShare: (() -> Unit)?, qrCode: String? = null, onClose: () -> Unit) {
+fun PhoneSheet(title: String, contact: PhoneContact?, initial: String, onShare: (() -> Unit)?, qrLink: String? = null, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var text by rememberSaveable { mutableStateOf(initial) }
@@ -152,10 +173,10 @@ fun PhoneSheet(title: String, contact: PhoneContact?, initial: String, onShare: 
             Choice("Send via SMS", "SMS is not encrypted: your mobile operator can read it.", text.isNotBlank()) {
                 if (context.composeSms(contact?.number.orEmpty(), text)) onClose() else error = "This phone has no app that can send SMS."
             }
-            Choice("Send via WhatsApp", if (qrCode == null) "Needs internet. You choose the chat there." else "With your QR code as a picture. Needs internet. You choose the chat there.", text.isNotBlank()) {
+            Choice("Send via WhatsApp", if (qrLink == null) "Needs internet. You choose the chat there." else "With your QR code as a picture. Needs internet. You choose the chat there.", text.isNotBlank()) {
                 scope.launch {
                     try {
-                        val message = if (qrCode == null) Intent(Intent.ACTION_VIEW, whatsAppLink(text).toUri()) else context.inviteWithQr(qrCode, text)
+                        val message = if (qrLink == null) Intent(Intent.ACTION_VIEW, whatsAppLink(text).toUri()) else context.inviteWithQr(qrLink, text)
                         if (context.openWhatsApp(message)) onClose() else error = "WhatsApp is not installed on this phone. Use SMS instead."
                     } catch (_: IOException) {
                         error = "No space left for the picture."

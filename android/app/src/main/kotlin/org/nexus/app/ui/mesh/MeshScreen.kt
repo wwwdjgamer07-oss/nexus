@@ -66,6 +66,7 @@ import org.nexus.app.ui.Pill
 import org.nexus.app.ui.QrCode
 import org.nexus.app.ui.ScreenTitle
 import org.nexus.app.ui.Section
+import org.nexus.app.ui.chats.short
 
 @Composable
 fun MeshScreen(vm: MeshViewModel, sharing: Gateway, wifi: MeshWifi, device: Device, switch: MeshSwitch, onMesh: (Boolean) -> Unit) {
@@ -248,7 +249,7 @@ private fun Discoverable(vm: MeshViewModel, strangers: List<Stranger>) {
 }
 
 @Composable
-private fun NameDialog(current: String, onClose: () -> Unit, onSave: suspend (String) -> Unit) {
+fun NameDialog(current: String, onClose: () -> Unit, onSave: suspend (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf(current) }
     val scope = rememberCoroutineScope()
     AlertDialog(
@@ -256,7 +257,7 @@ private fun NameDialog(current: String, onClose: () -> Unit, onSave: suspend (St
         title = { Text("Your name") },
         text = {
             OutlinedTextField(
-                text, { text = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true,
+                text, { if (it.short() == it) text = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true,
                 supportingText = { Text("Everyone nearby with Nexus can see it. Leave it empty to hide it.") },
             )
         },

@@ -28,14 +28,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,14 +58,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
+import kotlin.random.Random
 import kotlinx.coroutines.launch
 import org.nexus.app.core.Chat
 import org.nexus.app.core.Message
 import org.nexus.app.core.ffi.Media
 import org.nexus.app.core.keyPrefix
 import org.nexus.app.ui.ChatAvatar
-import kotlin.math.roundToInt
-import kotlin.random.Random
+import org.nexus.app.ui.timeLabel
 
 val REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
 
@@ -188,7 +193,7 @@ private val KEEP = listOf(0 to "Off", 24 to "24 hours", 168 to "7 days")
 /** Opens from the title of a chat. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ChatInfo(chat: Chat, onKeep: (hours: Int) -> Unit, onWallpaper: (Int) -> Unit, onClose: () -> Unit) {
+fun ChatInfo(chat: Chat, onRename: (String) -> Unit, onKeep: (hours: Int) -> Unit, onWallpaper: (Int) -> Unit, onClose: () -> Unit) {
     AlertDialog(
         onDismissRequest = onClose,
         title = {
@@ -200,6 +205,15 @@ fun ChatInfo(chat: Chat, onKeep: (hours: Int) -> Unit, onWallpaper: (Int) -> Uni
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                 if (chat.about.isNotEmpty()) Text(chat.about)
+                if (chat.lastSeen != null && !chat.online) Text("Last seen ${timeLabel(chat.lastSeen)}", style = MaterialTheme.typography.bodyMedium)
+                if (chat.peerId != null) {
+                    var name by rememberSaveable { mutableStateOf(chat.name) }
+                    OutlinedTextField(
+                        name, { if (it.short() == it) name = it }, Modifier.fillMaxWidth(), label = { Text("Name on this phone") }, singleLine = true,
+                        supportingText = { Text("Empty uses the name they chose.") },
+                        trailingIcon = { if (name.trim() != chat.name) TextButton({ onRename(name) }) { Text("Save") } },
+                    )
+                }
                 chat.peerId?.let { Text("Key: ${keyPrefix(it)}", style = MaterialTheme.typography.bodyMedium) }
                 Text("Disappearing messages", style = MaterialTheme.typography.titleSmall)
                 Column(Modifier.selectableGroup()) {

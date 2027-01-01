@@ -1,6 +1,10 @@
 package org.nexus.app.mesh
 
 import android.util.Log
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -20,11 +24,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.nexus.app.core.NexusCoreRepository
+import org.nexus.app.core.SYNC_TAG
 import org.nexus.app.core.ffi.CoreException
 import org.nexus.app.core.ffi.DhtNode
 import org.nexus.app.core.ffi.MailCarrier
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
 
 /** One way into the public DHT, for one round. */
 interface Dht : MailCarrier, AutoCloseable
@@ -60,21 +63,28 @@ class WorldRelay(
     val on: MutableStateFlow<Boolean>,
     private val visible: StateFlow<Boolean>,
     /** A link lost for less than this changes nothing. */
-    private val grace: Duration = 60.seconds,
+    private val grace: Duration = 4.seconds,
+    /** There is a network, but nobody knows yet whether it reaches the internet. */
+    connected: Flow<Boolean> = online,
     private val openDht: () -> Dht,
 ) {
     val state: StateFlow<RelayState> = combine(
-        on, online, core.mesh.map { it?.gateway?.usable == true }.distinctUntilChanged(), core.device.map { it?.paused }.distinctUntilChanged(),
-    ) { on, online, friend, paused ->
+        on, combine(online, connected, ::Pair), core.mesh.map { it?.gateway?.usable == true }.distinctUntilChanged(), core.device.map { it?.paused }.distinctUntilChanged(),
+    ) { on, (online, connected), friend, paused ->
         when {
             !on -> RelayState.Off
             paused != false -> RelayState.Paused
             online -> RelayState.Own
             friend -> RelayState.Friend
+            connected -> RelayState.Own // trying costs little
             else -> RelayState.NoInternet
         }
     }.stateIn(scope, SharingStarted.Eagerly, RelayState.Off)
 
+    /** The last round did not reach the DHT. */
+    val failing = MutableStateFlow(false)
+
+    private var lostAt = 0L
     private val wake = Channel<Unit>(Channel.CONFLATED)
 
     init {
@@ -86,8 +96,15 @@ class WorldRelay(
                 val ids = now.map { it.peerId }.toSet()
                 (near - ids).isNotEmpty().also { near = ids }
             }
-            merge(core.written.drop(1), visible.filter { it }, lost.filter { it }).collect { wake.trySend(Unit) }
+            lost.filter { it }.collect {
+                lostAt = System.currentTimeMillis()
+                // From then on the friend counts as gone, see Core.reach.
+                delay(grace + 100.milliseconds)
+                core.onMeshChange()
+                wake.trySend(Unit)
+            }
         }
+        scope.launch { merge(core.written.drop(1), visible.filter { it }).collect { wake.trySend(Unit) } }
         scope.launch(Dispatchers.IO) {
             state.collectLatest { way ->
                 if (way == RelayState.Own || way == RelayState.Friend) run(way)
@@ -96,19 +113,43 @@ class WorldRelay(
     }
 
     private suspend fun run(way: RelayState) {
+        var failures = 0
         while (true) {
             core.setMail(true, grace.inWholeMilliseconds)
-            val report = (if (way == RelayState.Own) openDht() else gateway.friendsDht()).use { core.syncMail(it) }
+            val report = (if (way == RelayState.Own) openDht() else gateway.friendsDht()).use { core.syncMail(Logged(it, way)) }
+            failing.value = report.failed
+            failures = if (report.failed) failures + 1 else 0
+            val longest = if (visible.value) 120_000 else BURST.inWholeMilliseconds
+            val lostFor = (System.currentTimeMillis() - lostAt).milliseconds
             val pause = when {
-                report.failed -> 120_000
+                // Just after a change of network the first try often fails.
+                report.failed -> minOf(longest, 5_000L shl minOf(failures - 1, 8))
                 report.grace -> grace.inWholeMilliseconds
-                visible.value -> 60_000
+                // Both phones change over at about the same time, and one may look just before the other has written.
+                visible.value -> if (lostFor < 2.minutes) 10_000 else 30_000
+                lostFor < JUST_LOST -> 60_000
                 else -> untilNext(BURST)
             }
             withTimeoutOrNull(pause) { wake.receive() }
             // Several messages written in a row go out together.
-            delay(minOf(grace, 3.seconds))
+            delay(minOf(grace, 1.seconds))
             wake.tryReceive()
         }
+    }
+}
+
+/** How long the phone looks often, even in the background, after a friend went out of range. */
+private val JUST_LOST = 10.minutes
+
+/** Says what is asked of the DHT, without the content or for whom. */
+private class Logged(private val dht: MailCarrier, private val way: RelayState) : MailCarrier {
+    override fun perform(request: ByteArray): ByteArray? {
+        val start = System.currentTimeMillis()
+        val answer = dht.perform(request)
+        // The first byte is the kind, see Request in mail.rs.
+        val kind = if (request.first() < 2) "DHT_GET" else "DHT_PUT"
+        val outcome = if (answer == null) "failed" else if (kind == "DHT_GET") "${answer.size} bytes" else "ok"
+        Log.d(SYNC_TAG, "INTERNET_SYNC ($way) -> $kind $outcome, ${System.currentTimeMillis() - start} ms")
+        return answer
     }
 }

@@ -82,6 +82,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.IOException
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -104,6 +105,8 @@ import org.nexus.app.core.ffi.FileState
 import org.nexus.app.core.ffi.Media
 import org.nexus.app.core.ffi.StickerRecord
 import org.nexus.app.core.ffi.shardsNeeded
+import org.nexus.app.mesh.RelayState
+import org.nexus.app.mesh.WorldRelay
 import org.nexus.app.mesh.askForBluetooth
 import org.nexus.app.mesh.askForWifi
 import org.nexus.app.mesh.bluetoothOn
@@ -113,16 +116,17 @@ import org.nexus.app.ui.ChatAvatar
 import org.nexus.app.ui.Composer
 import org.nexus.app.ui.Glyph
 import org.nexus.app.ui.Notice
-import org.nexus.app.ui.RoutePill
-import org.nexus.app.ui.presenceLabel
+import org.nexus.app.ui.Pill
 import org.nexus.app.ui.theme.palette
 import org.nexus.app.ui.timeLabel
+import org.nexus.app.ui.transportLabel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConversationScreen(
     chat: Chat,
     vm: ChatsViewModel,
+    relay: WorldRelay,
     /** A message to scroll to, until [onShown]. */
     shown: String?,
     onShown: () -> Unit,
@@ -142,6 +146,8 @@ fun ConversationScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val relayState by relay.state.collectAsStateWithLifecycle()
+    val failing by relay.failing.collectAsStateWithLifecycle()
     /** Title and details. */
     var error by remember { mutableStateOf<Pair<String, String>?>(null) }
     var attaching by remember { mutableStateOf(false) }
@@ -303,7 +309,7 @@ fun ConversationScreen(
     }
     fun author(message: Message) = if (message.mine) "You" else chat.name
     var info by rememberSaveable { mutableStateOf(false) }
-    if (info) ChatInfo(chat, { act("Not saved") { vm.setKeepHours(chat.id, it) } }, { act("Not saved") { vm.setWallpaper(chat.id, it) } }) { info = false }
+    if (info) ChatInfo(chat, { name -> act("Not renamed") { vm.rename(chat.peerId.orEmpty(), name) } }, { act("Not saved") { vm.setKeepHours(chat.id, it) } }, { act("Not saved") { vm.setWallpaper(chat.id, it) } }) { info = false }
     Scaffold(
         topBar = {
             Column {
@@ -313,13 +319,21 @@ fun ConversationScreen(
                             ChatAvatar(chat, Modifier.size(40.dp))
                             Column {
                                 Text(chat.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                val label = presenceLabel(chat)
-                                if (label == null) RoutePill(chat.route)
-                                else Text(
-                                    label,
-                                    style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    color = if (chat.typing || chat.online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (chat.peerId != null) Pill(
+                                        transportLabel(chat.route, chat.onWifi, relayState, failing),
+                                        when (chat.route) {
+                                            Route.Direct, Route.Relayed -> R.drawable.ic_mesh
+                                            Route.Internet, Route.Switching -> R.drawable.ic_lock
+                                            Route.Queued -> R.drawable.ic_queued
+                                        },
+                                        warn = chat.route == Route.Queued || chat.route == Route.Internet && failing,
+                                    )
+                                    if (chat.typing || chat.online) Text(
+                                        if (chat.typing) "typing…" else "Online",
+                                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     },
@@ -353,6 +367,15 @@ fun ConversationScreen(
             Surface {
                 Column(Modifier.navigationBarsPadding().imePadding()) {
                     error?.let { (title, text) -> Notice(title, text.replaceFirstChar(Char::uppercase), Modifier.padding(8.dp)) }
+                    if (chat.peerId != null && chat.route == Route.Queued && relayState == RelayState.Off) {
+                        Row(Modifier.fillMaxWidth().background(palette.warnSurface).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "${chat.name} is out of range. Send encrypted texts over the public DHT? It sees your IP address, and your friend must turn it on too.",
+                                Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = palette.warn,
+                            )
+                            TextButton({ relay.on.value = true }) { Text("Turn on") }
+                        }
+                    }
                     recorder.startedAt?.let { RecordingRow(it) }
                     answered?.let {
                         Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {

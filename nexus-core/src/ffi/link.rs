@@ -73,6 +73,9 @@ const AVATAR_WANTED: u8 = 19;
 const AVATAR: u8 = 20;
 /// To friends only: whether the sender is there, or hides it, then whether they type to us.
 const PRESENCE: u8 = 21;
+/// Asks for a sign of life, since a dead Wi-Fi link looks like a quiet one.
+const PING: u8 = 22;
+const PONG: u8 = 23;
 pub(super) const MAX_TUNNEL: usize = 16 * 1024;
 /// Renewed with every hello, so it ends soon after the gateway is gone.
 const GATEWAY_LIFETIME_MS: i64 = 11 * 60_000;
@@ -385,6 +388,10 @@ struct State {
     linked: Option<PeerId>,
     last_used: i64,
     last_heard: i64,
+    /// The other side knows `PING`.
+    answers: bool,
+    /// Since something came in last.
+    unanswered: u32,
 }
 
 #[derive(uniffi::Object)]
@@ -400,6 +407,7 @@ impl Link {
         let mut state = lock(&self.state);
         state.last_used = now;
         state.last_heard = now;
+        state.unanswered = 0;
         let result = self.handle_packet(&mut state, &packet, now);
         if result.is_err() {
             state.phase = Phase::Broken;
@@ -489,6 +497,20 @@ impl Link {
         Ok(())
     }
 
+    /// Asks the other side for a sign of life, and returns how many times in a row that had no
+    /// answer yet, with this one. Always 0 if the other side is too old to answer.
+    pub fn ping(&self) -> u32 {
+        let mut state = lock(&self.state);
+        if !matches!(state.phase, Phase::Open(_)) {
+            return 0;
+        }
+        if !state.frames.iter().any(|f| f[..] == [PING]) {
+            state.frames.push_back(vec![PING]);
+        }
+        state.unanswered += 1;
+        if state.answers { state.unanswered } else { 0 }
+    }
+
     pub fn set_rssi(&self, dbm: i16) {
         lock(&self.state).rssi_dbm = dbm;
     }
@@ -554,6 +576,8 @@ impl Link {
             linked: None,
             last_used: 0,
             last_heard: 0,
+            answers: false,
+            unanswered: 0,
         };
         let handshake = if initiator {
             let mut handshake = Handshake::initiator(&core.identity)?;
@@ -751,6 +775,16 @@ impl Link {
                 state.peer_online = presence.online;
                 state.presence = Some(presence);
                 Ok(changed)
+            }
+            PING => {
+                r.end()?;
+                state.frames.push_back(vec![PONG]);
+                Ok(false)
+            }
+            PONG => {
+                r.end()?;
+                state.answers = true;
+                Ok(false)
             }
             GATEWAY_OFF => {
                 r.end()?;

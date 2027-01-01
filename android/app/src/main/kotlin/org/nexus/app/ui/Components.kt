@@ -78,6 +78,7 @@ import org.nexus.app.core.Device
 import org.nexus.app.core.Route
 import org.nexus.app.core.ffi.DeviceTier
 import org.nexus.app.core.ffi.PowerMode
+import org.nexus.app.mesh.RelayState
 import org.nexus.app.ui.theme.palette
 
 @Composable
@@ -99,20 +100,24 @@ fun Pill(text: String, @DrawableRes icon: Int? = null, warn: Boolean = false) {
     }
 }
 
-/** What is known about the friend right now, or null. */
-@Composable
-fun presenceLabel(chat: Chat) = when {
-    chat.typing -> "typing…"
-    chat.online -> "Online"
-    chat.route == Route.Direct -> "In range"
-    chat.lastSeen != null -> "Last seen ${timeLabel(chat.lastSeen)}"
-    else -> null
+/** How messages reach the friend right now. [failing] means that the last try over the internet failed. */
+fun transportLabel(route: Route, onWifi: Boolean, relay: RelayState, failing: Boolean) = when (route) {
+    Route.Direct -> if (onWifi) "Mesh · Wi-Fi" else "Mesh · BT"
+    Route.Relayed -> "Mesh · via another phone"
+    Route.Switching -> "Switching to Internet…"
+    Route.Internet -> if (failing) "Waiting for Internet" else if (relay == RelayState.Friend) "Via Friend's Gateway" else "Internet Relay (DHT)"
+    Route.Queued -> when (relay) {
+        RelayState.Off -> "DHT Off"
+        RelayState.Paused -> "DHT paused, saving battery"
+        else -> "Waiting for Internet"
+    }
 }
 
 @Composable
 fun RoutePill(route: Route) = when (route) {
     Route.Direct -> Pill("Direct", R.drawable.ic_sent)
     Route.Relayed -> Pill("Relayed", R.drawable.ic_mesh)
+    Route.Switching -> Pill("Switching…", R.drawable.ic_mesh)
     Route.Internet -> Pill("Over the internet", R.drawable.ic_lock)
     Route.Queued -> Pill("Queued offline", R.drawable.ic_queued, warn = true)
 }
