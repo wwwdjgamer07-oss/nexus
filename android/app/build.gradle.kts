@@ -55,7 +55,10 @@ android {
         // Libraries bring these too, but the Rust core is not built for them.
         excludes += listOf("lib/x86/**", "lib/armeabi/**", "lib/mips/**", "lib/mips64/**")
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true // the donation check is stricter in releases
+    }
     testOptions.unitTests.isReturnDefaultValues = true // android.util.Log
 }
 

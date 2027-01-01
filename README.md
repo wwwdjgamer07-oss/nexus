@@ -72,6 +72,15 @@ cd android
 Release builds are signed only if `android/keystore.properties` exists, with `storeFile`, `storePassword`,
 `keyAlias` and `keyPassword`. Keep it and the key out of git.
 
+## Support
+
+NEXUS is free and has no ads. To support it, use [GitHub Sponsors](https://github.com/sponsors/wwwdjgamer07-oss), or UPI inside
+the app under Settings, About, Support NEXUS.
+
+Official signed releases check where donations go and who signed the app, and offer nothing if that was changed. This protects
+against simply swapping the target in a copied APK. It is no guarantee: the source is open, so a rebuilt app can leave the check
+out. Download NEXUS only from this repository's releases.
+
 ## License
 [AGPL-3.0](LICENSE)
 

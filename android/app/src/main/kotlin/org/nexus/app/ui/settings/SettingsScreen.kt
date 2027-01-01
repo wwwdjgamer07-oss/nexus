@@ -22,7 +22,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -38,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.nexus.app.core.Device
 import org.nexus.app.core.DeviceViewModel
 import org.nexus.app.core.ProfileViewModel
+import org.nexus.app.donate.SupportSheet
 import org.nexus.app.mesh.RelayState
 import org.nexus.app.mesh.WorldRelay
 import org.nexus.app.ui.Fact
@@ -187,6 +191,9 @@ fun SettingsScreen(vm: DeviceViewModel, relay: WorldRelay, device: Device, theme
                 "All emojis designed by ", "OpenMoji" to "https://openmoji.org/", " – the open-source emoji and icon project. License: ",
                 "CC BY-SA 4.0" to "https://creativecommons.org/licenses/by-sa/4.0/", ". Resized and converted to WebP.",
             )
+            var supporting by rememberSaveable { mutableStateOf(false) }
+            Button({ supporting = true }) { Text("Support NEXUS") }
+            if (supporting) SupportSheet { supporting = false }
         }
     }
 }
