@@ -1,0 +1,36 @@
+name: Protect payment files
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  protect-payment:
+    name: protect-payment
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2 # the merge commit and the base branch
+          persist-credentials: false
+      - name: Only the author may change payment and payout files
+        shell: bash
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          # Only the moment of labeling counts. Otherwise commits pushed after the approval would pass too.
+          APPROVED: ${{ github.event.action == 'labeled' && github.event.label.name == 'author-approved' && github.event.sender.login == 'wwwdjgamer07-oss' }}
+        run: |
+          # The list comes from the base branch, so a pull request cannot shorten it.
+          owners=$(git show HEAD^1:.github/CODEOWNERS)
+          mapfile -t protected < <(awk '!/^#/ && NF { sub("^/", "", $1); print ":(glob)" $1 }' <<< "$owners")
+          changed=$(git diff --name-only --no-renames HEAD^1 HEAD -- "${protected[@]}")
+          if [[ -z "$changed" ]]; then echo "No protected files were modified."; exit 0; fi
+          echo "$changed"
+          if [[ "$AUTHOR" == "wwwdjgamer07-oss" || "$APPROVED" == "true" ]]; then echo "Allowed by the author."; exit 0; fi
+          message="Protected payment/payout files were modified. No changes to the payment gateway or contributor percentages are allowed without @wwwdjgamer07-oss permission. Please open an Issue with your suggestion instead."
+          echo "::error::$message"
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
+          exit 1

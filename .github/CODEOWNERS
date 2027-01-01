@@ -1,0 +1,14 @@
+# Payment, integrity and payout files. Only the author may approve changes to them.
+# protect-payment.yml reads this list too, so keep to patterns that start with / or **/.
+/android/app/src/main/kotlin/org/nexus/app/donate/** @wwwdjgamer07-oss
+**/DonationConfig.kt @wwwdjgamer07-oss
+**/DonationIntegrity.kt @wwwdjgamer07-oss
+**/Donation*.kt @wwwdjgamer07-oss
+/scripts/calc_contributors.py @wwwdjgamer07-oss
+/docs/contributors/** @wwwdjgamer07-oss
+/CONTRIBUTING_PAYOUTS.md @wwwdjgamer07-oss
+/.github/CODEOWNERS @wwwdjgamer07-oss
+/.github/workflows/protect-payment.yml @wwwdjgamer07-oss
+**/CLAUDE.md @wwwdjgamer07-oss
+**/AGENTS.md @wwwdjgamer07-oss
+/.github/copilot-instructions.md @wwwdjgamer07-oss
