@@ -23,6 +23,8 @@ Running it costs $0: there is nothing to host.
 
 **Calls and Wi-Fi**
 - **Stickers and GIFs, offline:** more than 2,500 OpenMoji stickers, your own from photos, and GIFs from your gallery.
+- **Profiles and chat extras:** picture and a line about you, for friends only and inside the encrypted link; reactions,
+  replies, a pinned message, stars, disappearing messages and a wallpaper per chat.
 - **Calls without a router:** voice and video between phones near each other. A call that starts over Bluetooth
   opens its own Wi-Fi link (Android 10 or newer) and closes it afterwards.
 - **Mesh Wi-Fi:** one tap opens a hotspot between friends for calls and large files. No internet needed.

@@ -202,7 +202,8 @@ private fun signalLabel(rssiDbm: Int) = when {
 /** Connected phones of people who are not friends. Names travel inside the encrypted link, not over the air. */
 @Composable
 private fun Discoverable(vm: MeshViewModel, strangers: List<Stranger>) {
-    val name by vm.name.collectAsStateWithLifecycle()
+    val profile by vm.profile.collectAsStateWithLifecycle()
+    val name = profile?.name.orEmpty()
     val key by vm.key.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }

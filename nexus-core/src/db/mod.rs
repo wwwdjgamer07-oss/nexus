@@ -12,6 +12,7 @@ pub use crate::crypto::{Hash, PeerId, Signature};
 use crate::device::{DeviceProfile, DeviceTier, PowerMode};
 
 mod signed;
+pub use chat::Details;
 pub use files::{FILE_PART, FileInfo, FileState};
 pub use signed::{CommunityDoc, GatewayBeacon};
 
@@ -23,6 +24,7 @@ const PRIVATE_MIGRATIONS: &[&str] = &[
     include_str!("migrations/private_005.sql"),
     include_str!("migrations/private_006.sql"),
     include_str!("migrations/private_007.sql"),
+    include_str!("migrations/private_008.sql"),
 ];
 const SHARED_MIGRATIONS: &[&str] = &[
     include_str!("migrations/shared_001.sql"),
@@ -109,6 +111,7 @@ macro_rules! text_enum {
 }
 
 // Below the macro it uses.
+mod chat;
 mod files;
 mod mail;
 mod stickers;
@@ -438,7 +441,8 @@ impl PrivateDb {
 
     pub fn set_own_name(&self, name: &str) -> Result<()> {
         self.conn.execute(
-            "INSERT OR REPLACE INTO own_profile VALUES (1, ?1)",
+            "INSERT INTO own_profile (id, name) VALUES (1, ?1)
+             ON CONFLICT DO UPDATE SET name = excluded.name",
             [self.seal("own_profile.name", b"", name.as_bytes())?],
         )?;
         Ok(())
@@ -598,8 +602,9 @@ impl PrivateDb {
 
     pub fn insert_message(&self, m: &Message) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO messages (id, conversation_id, sender_id, body, sent_at, delivery)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO messages (rowid, id, conversation_id, sender_id, body, sent_at, delivery)
+             VALUES (1 + MAX((SELECT COALESCE(MAX(rowid), 0) FROM messages),
+                             (SELECT number FROM last_message)), ?1, ?2, ?3, ?4, ?5, ?6)",
             params![
                 m.id,
                 m.conversation_id,
@@ -613,10 +618,11 @@ impl PrivateDb {
     }
 
     pub fn message(&self, id: &Id) -> Result<Option<Message>> {
-        Ok(self
-            .select_messages("WHERE id = ?1", [id])?
-            .pop()
-            .map(|(m, _)| m))
+        Ok(self.message_with_outbox(id)?.map(|(m, _)| m))
+    }
+
+    pub fn message_with_outbox(&self, id: &Id) -> Result<Option<(Message, Option<i64>)>> {
+        Ok(self.select_messages("WHERE id = ?1", [id])?.pop())
     }
 
     /// Newest `limit` messages of a conversation, oldest first, each with its outbox ID.

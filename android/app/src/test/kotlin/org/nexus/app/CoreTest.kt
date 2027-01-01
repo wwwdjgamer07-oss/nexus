@@ -68,6 +68,7 @@ import org.nexus.app.core.ffi.FileState
 import org.nexus.app.core.ffi.FriendRequest
 import org.nexus.app.core.ffi.Media
 import org.nexus.app.core.ffi.PowerMode
+import org.nexus.app.core.ffi.ProfileRecord
 import org.nexus.app.core.ffi.WifiOffer
 import org.nexus.app.core.ffi.isContactCode
 import org.nexus.app.core.ffi.isSafeSticker
@@ -628,6 +629,33 @@ class CoreTest {
     }
 
     @Test
+    fun reactionsRepliesAndProfilesReachAFriend() = runBlocking<Unit> {
+        val (alice, bob) = start() to start()
+        val chat = befriend(alice, bob)
+        connect(alice, bob)
+        alice.repo.send(chat, "question")
+        val question = bob.repo.chats.until { it.single().messages.isNotEmpty() }.single().messages.single()
+        bob.repo.react(question.id, "👍")
+        bob.repo.send(bob.repo.chats.value.single().id, "answer", question.id)
+        val seen = alice.repo.chats.until { c -> c.single().messages.let { it.size == 2 && it[0].theirReaction != null && it[1].replyTo != null } }.single()
+        assertEquals("👍" to question.id, seen.messages[0].theirReaction to seen.messages[1].replyTo)
+
+        // 1 x 1 pixel, lossless: enough for the checks of the core.
+        val avatar = "RIFF\u0000\u0000\u0000\u0000WEBPVP8L\u0005\u0000\u0000\u0000\u002f\u0000\u0000\u0000\u0000".toByteArray()
+        bob.repo.setProfile(ProfileRecord("Bob B.", "On the hill", avatar))
+        val friend = alice.repo.chats.until { it.single().avatarId != null }.single()
+        assertEquals("On the hill", friend.about)
+        assertArrayEquals(avatar, alice.repo.avatar(friend.peerId!!))
+
+        alice.repo.star(question.id, true)
+        alice.repo.pin(chat, question.id)
+        alice.repo.setKeepHours(chat, 24)
+        assertEquals(question.id, alice.repo.starred().single().message.id)
+        val own = alice.repo.chats.value.single()
+        assertEquals(question.id to 24, own.pinned!!.id to own.keepHours)
+    }
+
+    @Test
     fun stickersArriveWhileSavingPowerAndCanBeKept() = runBlocking {
         val (alice, bob) = start() to start()
         val chat = befriend(alice, bob)
@@ -671,7 +699,10 @@ class CoreTest {
     }
 
     /** What a camera would see: grey on grey, in rows longer than the picture. */
-    private fun photo(text: String, scale: Int, turned: Boolean): String? {
+    /** The reader misses about 1 in 80 pictures. The camera takes many, this takes two. */
+    private fun photo(text: String, scale: Int, turned: Boolean) = onePhoto(text, scale, turned) ?: onePhoto(text, scale + 1, turned)
+
+    private fun onePhoto(text: String, scale: Int, turned: Boolean): String? {
         val code = qrSquares(text)
         val (side, stride) = code.width * scale to code.width * scale + 13
         val luma = ByteArray(stride * side) { at ->

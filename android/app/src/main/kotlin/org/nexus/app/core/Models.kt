@@ -32,7 +32,14 @@ data class Message(
     val delivery: Delivery = Delivery.DELIVERED,
     /** If set, [text] is empty. */
     val file: FileRecord? = null,
+    val myReaction: String? = null,
+    val theirReaction: String? = null,
+    /** The message that this one answers. It may not be here. */
+    val replyTo: String? = null,
+    val starred: Boolean = false,
 )
+
+data class Starred(val chatId: String, val chatName: String, val message: Message)
 
 data class Chat(
     val id: String,
@@ -46,6 +53,14 @@ data class Chat(
     val onWifi: Boolean,
     /** From somebody who is not a friend yet. */
     val request: Boolean = false,
+    /** The friend's own words. */
+    val about: String = "",
+    /** Changes with the friend's picture. */
+    val avatarId: String? = null,
+    val pinned: Message? = null,
+    val wallpaper: Int = 0,
+    /** New messages disappear after this time. 0 = never. */
+    val keepHours: Int = 0,
 )
 
 /** Fastest first. */

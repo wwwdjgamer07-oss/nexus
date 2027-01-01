@@ -22,6 +22,8 @@ import org.nexus.app.core.ffi.DeviceProfile
 import org.nexus.app.core.ffi.Link
 import org.nexus.app.core.ffi.MailCarrier
 import org.nexus.app.core.ffi.MailReport
+import org.nexus.app.core.ffi.MessageRecord
+import org.nexus.app.core.ffi.ProfileRecord
 import org.nexus.app.core.ffi.Reach
 import org.nexus.app.core.ffi.StatusRecord
 import org.nexus.app.core.ffi.deviceLimits
@@ -38,6 +40,7 @@ class NexusCoreRepository(
     override val chats = MutableStateFlow<List<Chat>>(emptyList())
     override val device = MutableStateFlow<Device?>(null)
     override val mesh = MutableStateFlow<MeshState?>(null)
+    override val profile = MutableStateFlow<ProfileRecord?>(null)
     override val simulateLowBattery = MutableStateFlow(false)
     private val _startupError = MutableStateFlow<String?>(null)
     override val startupError: StateFlow<String?> = _startupError.asStateFlow()
@@ -81,7 +84,7 @@ class NexusCoreRepository(
         try {
             val open = core
             if (open == null) {
-                core = openCore(profile)
+                core = openCore(profile).also { this.profile.value = it.ownProfile() }
                 applied = limits
             } else if (limits != applied) {
                 open.setProfile(profile, now())
@@ -102,11 +105,28 @@ class NexusCoreRepository(
 
     override suspend fun markRead(chatId: String) = change { it.markRead(chatId) }
 
-    override suspend fun send(chatId: String, text: String) {
-        change { it.sendMessage(chatId, text, now()) }
+    override suspend fun send(chatId: String, text: String, replyTo: String?) {
+        change { it.sendReply(chatId, text, replyTo, now()) }
         outgoing.update { it + 1 }
         written.update { it + 1 }
     }
+
+    override suspend fun react(messageId: String, emoji: String) {
+        change { it.react(messageId, emoji, now()) }
+        outgoing.update { it + 1 }
+        written.update { it + 1 }
+    }
+
+    override suspend fun star(messageId: String, on: Boolean) = change { it.setStarred(messageId, on) }
+
+    override suspend fun starred() =
+        withContext(dispatcher) { opened().starred(now()) }.map { Starred(it.chatId, it.chatName, it.message.toMessage()) }
+
+    override suspend fun pin(chatId: String, messageId: String?) = change { it.pinMessage(chatId, messageId) }
+
+    override suspend fun setWallpaper(chatId: String, wallpaper: Int) = change { it.setWallpaper(chatId, wallpaper.toUInt()) }
+
+    override suspend fun setKeepHours(chatId: String, hours: Int) = change { it.setKeepHours(chatId, hours.toUInt(), now()) }
 
     override suspend fun sendFile(chatId: String, name: String, content: ByteArray) {
         change { it.sendFile(chatId, name, content, now()) }
@@ -153,12 +173,24 @@ class NexusCoreRepository(
 
     override suspend fun contactCode() = withContext(dispatcher) { opened().contactCode() }
 
-    override suspend fun ownName() = withContext(dispatcher) { opened().ownName() }
-
     override suspend fun setOwnName(name: String) {
-        change { it.setOwnName(name) }
+        change {
+            it.setOwnName(name)
+            profile.value = it.ownProfile()
+        }
         outgoing.update { it + 1 }
     }
+
+    override suspend fun setProfile(profile: ProfileRecord) {
+        change {
+            it.setOwnName(profile.name)
+            it.setOwnDetails(profile.about, profile.avatar)
+            this.profile.value = it.ownProfile()
+        }
+        outgoing.update { it + 1 }
+    }
+
+    override suspend fun avatar(peerId: String) = withContext(dispatcher) { opened().avatar(peerId) }
 
     override suspend fun requestFriend(peerId: String) {
         change { it.requestFriend(peerId, now()) }
@@ -245,9 +277,12 @@ class NexusCoreRepository(
 
 private fun ChatRecord.toChat(route: Route, link: Neighbour?) = Chat(
     id, name, route, unread.toInt(),
-    messages.map { Message(it.id, it.mine, it.text, it.sentAt, it.delivery, it.file) },
+    messages.map { it.toMessage() },
     peerId, link?.radios.orEmpty().any { it != Radio.Ble }, request,
+    about, avatarId, pinned?.toMessage(), wallpaper.toInt(), keepHours.toInt(),
 )
+
+private fun MessageRecord.toMessage() = Message(id, mine, text, sentAt, delivery, file, myReaction, theirReaction, replyTo, starred)
 
 private fun StatusRecord.toMesh(near: Map<String, Neighbour>, relayed: Set<String>, radios: Map<Radio, RadioState>) = MeshState(
     contacts = peers.map { Contact(it.name, keyPrefix(it.id), near[it.id], it.id in relayed, it.predictability) },

@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.nexus.app.core.ffi.ProfileRecord
 import org.nexus.app.core.ffi.StickerRecord
 
 /** Finishes even if the screen closes. Returns why it failed, or null. */
@@ -83,7 +84,19 @@ class ChatsViewModel(private val core: CoreRepository) : ViewModel() {
         viewModelScope.launch { attempt { core.markRead(chatId) } }
     }
 
-    suspend fun send(chatId: String, text: String) = attempt { core.send(chatId, text.trim()) }
+    suspend fun send(chatId: String, text: String, replyTo: String?) = attempt { core.send(chatId, text.trim(), replyTo) }
+
+    suspend fun react(messageId: String, emoji: String) = attempt { core.react(messageId, emoji) }
+
+    suspend fun star(messageId: String, on: Boolean) = attempt { core.star(messageId, on) }
+
+    suspend fun starred() = core.starred()
+
+    suspend fun pin(chatId: String, messageId: String?) = attempt { core.pin(chatId, messageId) }
+
+    suspend fun setWallpaper(chatId: String, wallpaper: Int) = attempt { core.setWallpaper(chatId, wallpaper) }
+
+    suspend fun setKeepHours(chatId: String, hours: Int) = attempt { core.setKeepHours(chatId, hours) }
 
     suspend fun sendFile(chatId: String, read: () -> Pair<String, ByteArray>) = attempt {
         val (name, content) = withContext(Dispatchers.IO) { read() }
@@ -113,12 +126,15 @@ fun searchChats(chats: List<Chat>, query: String): List<Chat> {
         .sortedByDescending { c -> c.messages.maxOfOrNull { it.sentAt } ?: 0 }
 }
 
+class ProfileViewModel(private val core: CoreRepository) : ViewModel() {
+    val profile = core.profile
+
+    suspend fun save(profile: ProfileRecord) = attempt { core.setProfile(profile) }
+}
+
 class MeshViewModel(private val core: CoreRepository) : ViewModel() {
     val mesh = core.mesh
-    private val _name = MutableStateFlow("")
-
-    /** What people nearby see. Empty if not set. */
-    val name = _name.asStateFlow()
+    val profile = core.profile
 
     private val _key = MutableStateFlow("")
 
@@ -128,16 +144,12 @@ class MeshViewModel(private val core: CoreRepository) : ViewModel() {
     init {
         viewModelScope.launch {
             attempt {
-                _name.value = core.ownName()
                 _key.value = keyPrefix(core.contactCode().removePrefix("nexus:"))
             }
         }
     }
 
-    suspend fun setName(name: String) = attempt {
-        core.setOwnName(name)
-        _name.value = core.ownName()
-    }
+    suspend fun setName(name: String) = attempt { core.setOwnName(name) }
 
     suspend fun requestFriend(peerId: String) = attempt { core.requestFriend(peerId) }
 

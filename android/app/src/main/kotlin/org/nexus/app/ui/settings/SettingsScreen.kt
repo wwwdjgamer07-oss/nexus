@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.nexus.app.core.Device
 import org.nexus.app.core.DeviceViewModel
+import org.nexus.app.core.ProfileViewModel
 import org.nexus.app.mesh.RelayState
 import org.nexus.app.mesh.WorldRelay
 import org.nexus.app.ui.Fact
@@ -48,10 +49,14 @@ import org.nexus.app.ui.theme.LightPalette
 import org.nexus.app.ui.theme.NexusTheme
 
 @Composable
-fun SettingsScreen(vm: DeviceViewModel, relay: WorldRelay, device: Device, theme: NexusTheme, onTheme: (NexusTheme) -> Unit, onShare: () -> Unit) {
+fun SettingsScreen(vm: DeviceViewModel, relay: WorldRelay, device: Device, theme: NexusTheme, onTheme: (NexusTheme) -> Unit, onShare: () -> Unit, profile: ProfileViewModel, onStarred: () -> Unit) {
     val simulated by vm.simulateLowBattery.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 12.dp), Arrangement.spacedBy(12.dp)) {
         ScreenTitle("Settings")
+
+        ProfileSection(profile)
+
+        Section("Starred messages") { Button(onStarred) { Text("Open") } }
 
         Section("Theme") {
             Column(Modifier.selectableGroup()) {

@@ -2,6 +2,7 @@ package org.nexus.app.core
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import org.nexus.app.core.ffi.ProfileRecord
 import org.nexus.app.core.ffi.StickerRecord
 
 /** Everything the screens need. Functions throw if the change was not saved. */
@@ -21,7 +22,21 @@ interface CoreRepository {
     val simulateLowBattery: MutableStateFlow<Boolean>
 
     suspend fun markRead(chatId: String)
-    suspend fun send(chatId: String, text: String)
+
+    /** [replyTo] is a message of the same chat. */
+    suspend fun send(chatId: String, text: String, replyTo: String? = null)
+
+    /** Empty takes it back. */
+    suspend fun react(messageId: String, emoji: String)
+    suspend fun star(messageId: String, on: Boolean)
+
+    /** From all chats, newest first. */
+    suspend fun starred(): List<Starred>
+
+    /** Only on this phone, like the two below. Null unpins. */
+    suspend fun pin(chatId: String, messageId: String?)
+    suspend fun setWallpaper(chatId: String, wallpaper: Int)
+    suspend fun setKeepHours(chatId: String, hours: Int)
     suspend fun sendFile(chatId: String, name: String, content: ByteArray)
 
     suspend fun sendVoice(chatId: String, durationMs: Int, content: ByteArray)
@@ -48,9 +63,11 @@ interface CoreRepository {
     suspend fun contactCode(): String
     suspend fun addContact(code: String, name: String)
 
-    /** What people nearby see. Empty if not set. */
-    suspend fun ownName(): String
+    /** Null until storage is open. People nearby see the name, friends also the rest. */
+    val profile: StateFlow<ProfileRecord?>
     suspend fun setOwnName(name: String)
+    suspend fun setProfile(profile: ProfileRecord)
+    suspend fun avatar(peerId: String): ByteArray?
 
     /** Asks somebody nearby, or accepts if they asked first. */
     suspend fun requestFriend(peerId: String)

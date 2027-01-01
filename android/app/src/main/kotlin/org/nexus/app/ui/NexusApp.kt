@@ -25,10 +25,12 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -47,6 +49,7 @@ import org.nexus.app.core.CoreRepository
 import org.nexus.app.core.Device
 import org.nexus.app.core.DeviceViewModel
 import org.nexus.app.core.MeshViewModel
+import org.nexus.app.core.ProfileViewModel
 import org.nexus.app.core.StickersViewModel
 import org.nexus.app.core.ffi.maxFileBytes
 import org.nexus.app.mesh.Gateway
@@ -63,6 +66,7 @@ import org.nexus.app.ui.chats.ScanScreen
 import org.nexus.app.ui.chats.contactCodeIn
 import org.nexus.app.ui.mesh.MeshScreen
 import org.nexus.app.ui.settings.SettingsScreen
+import org.nexus.app.ui.settings.StarredScreen
 import org.nexus.app.ui.share.ShareScreen
 import org.nexus.app.ui.theme.NexusTheme
 
@@ -96,6 +100,32 @@ fun NexusApp(
     onTheme: (NexusTheme) -> Unit,
 ) {
     val chatsVm = viewModel { ChatsViewModel(core) }
+    val avatars = remember { Avatars(core::avatar) }
+    CompositionLocalProvider(LocalAvatars provides avatars) {
+        Screens(core, chatsVm, gateway, relay, meshWifi, deviceVm, mesh, onMesh, call, media, callActions, invited, onInvited, copied, onCopied, theme, onTheme)
+    }
+}
+
+@Composable
+private fun Screens(
+    core: CoreRepository,
+    chatsVm: ChatsViewModel,
+    gateway: Gateway,
+    relay: WorldRelay,
+    meshWifi: MeshWifi,
+    deviceVm: DeviceViewModel,
+    mesh: MeshSwitch,
+    onMesh: (Boolean) -> Unit,
+    call: Call?,
+    media: () -> WebRtcMedia?,
+    callActions: CallActions,
+    invited: String?,
+    onInvited: () -> Unit,
+    copied: String?,
+    onCopied: () -> Unit,
+    theme: NexusTheme,
+    onTheme: (NexusTheme) -> Unit,
+) {
     val device by deviceVm.device.collectAsStateWithLifecycle()
     val chats by chatsVm.chats.collectAsStateWithLifecycle()
     val startupError by deviceVm.startupError.collectAsStateWithLifecycle()
@@ -109,6 +139,9 @@ fun NexusApp(
     var openChat by rememberSaveable { mutableStateOf<String?>(null) }
 
     var sharing by rememberSaveable { mutableStateOf(false) }
+    var starred by rememberSaveable { mutableStateOf(false) }
+    /** Message to show in the open chat. */
+    var shown by rememberSaveable { mutableStateOf<String?>(null) }
 
     var draft by rememberSaveable { mutableStateOf<ContactDraft?>(null) }
     var scanning by rememberSaveable { mutableStateOf(false) }
@@ -123,6 +156,7 @@ fun NexusApp(
         if (invited == null || !open) return@LaunchedEffect
         scanning = false
         sharing = false
+        starred = false
         openChat = null
         tab = Tab.Chats
         if (invited == chatsVm.contactCode()) Toast.makeText(context, "This is your own link. Send it to a friend.", Toast.LENGTH_LONG).show()
@@ -132,11 +166,12 @@ fun NexusApp(
     // A video call needs the camera itself.
     LaunchedEffect(call != null) { if (call != null) scanning = false }
 
-    BackHandler(scanning || sharing || openChat != null || tab != Tab.Chats) {
+    BackHandler(scanning || sharing || starred || openChat != null || tab != Tab.Chats) {
         when {
             scanning -> scanning = false
             sharing -> sharing = false
             openChat != null -> openChat = null
+            starred -> starred = false
             else -> tab = Tab.Chats
         }
     }
@@ -157,7 +192,10 @@ fun NexusApp(
             },
             onBack = { scanning = false },
         )
-    } else if (sharing) ShareScreen(device?.paused == true) { sharing = false } else AnimatedContent(
+    } else if (sharing) ShareScreen(device?.paused == true) { sharing = false } else if (starred && openChat == null) StarredScreen(chatsVm, {
+        shown = it.message.id
+        openChat = it.chatId
+    }) { starred = false } else AnimatedContent(
         openChat,
         // Still there under the call screen, but not for screen readers.
         if (call != null) Modifier.clearAndSetSemantics {} else Modifier,
@@ -173,8 +211,11 @@ fun NexusApp(
             LaunchedEffect(chat.unread) { if (chat.unread > 0) chatsVm.markRead(chat.id) }
             ConversationScreen(
                 chat,
+                vm = chatsVm,
+                shown = shown,
+                onShown = { shown = null },
                 onBack = { openChat = null },
-                onSend = { chatsVm.send(chat.id, it) },
+                onSend = { text, replyTo -> chatsVm.send(chat.id, text, replyTo) },
                 saving = device?.paused == true,
                 onAttach = { chatsVm.sendFile(chat.id, it) },
                 maxFile = device?.limits?.let { maxFileBytes(it).toInt() } ?: 0,
@@ -186,10 +227,10 @@ fun NexusApp(
                 onCall = { video -> chat.peerId?.let { callActions.start(it, video) } },
             )
         } else {
-            device?.let { Tabs(core, gateway, relay, meshWifi, mesh, onMesh, tab, { tab = it }, chats.count { c -> c.unread > 0 || c.request }, it, deviceVm, chatsVm, theme, onTheme, { sharing = true }, draft, { d -> draft = d }, { if (context.granted(Manifest.permission.CAMERA)) scanning = true else askCamera.launch(Manifest.permission.CAMERA) }, copied, onCopied) { c -> openChat = c } }
+            device?.let { Tabs(core, gateway, relay, meshWifi, mesh, onMesh, tab, { tab = it }, chats.count { c -> c.unread > 0 || c.request }, it, deviceVm, chatsVm, theme, onTheme, { sharing = true }, { starred = true }, draft, { d -> draft = d }, { if (context.granted(Manifest.permission.CAMERA)) scanning = true else askCamera.launch(Manifest.permission.CAMERA) }, copied, onCopied) { c -> openChat = c } }
         }
     }
-    if (call != null) CallScreen(call, media, device?.paused == true, callActions)
+    if (call != null) CallScreen(call, chats.find { it.peerId == call.peerId }, media, device?.paused == true, callActions)
 }
 
 @Composable
@@ -209,6 +250,7 @@ private fun Tabs(
     theme: NexusTheme,
     onTheme: (NexusTheme) -> Unit,
     onShare: () -> Unit,
+    onStarred: () -> Unit,
     draft: ContactDraft?,
     onDraft: (ContactDraft?) -> Unit,
     onScan: () -> Unit,
@@ -242,7 +284,7 @@ private fun Tabs(
                 Tab.Chats -> ChatsScreen(chatsVm, device, mesh, onMesh, onShare, draft, onDraft, onScan, copied, onCopied, onOpenChat)
                 Tab.Mesh -> MeshScreen(viewModel { MeshViewModel(core) }, gateway, meshWifi, device, mesh, onMesh)
                 Tab.Ai -> CommunityAiScreen(viewModel { CommunityAiViewModel(core) }, device)
-                Tab.Settings -> SettingsScreen(deviceVm, relay, device, theme, onTheme, onShare)
+                Tab.Settings -> SettingsScreen(deviceVm, relay, device, theme, onTheme, onShare, viewModel { ProfileViewModel(core) }, onStarred)
             }
         }
     }

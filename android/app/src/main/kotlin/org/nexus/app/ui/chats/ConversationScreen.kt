@@ -1,6 +1,8 @@
 package org.nexus.app.ui.chats
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.SystemClock
@@ -10,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,6 +71,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,6 +89,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.nexus.app.R
 import org.nexus.app.core.Chat
+import org.nexus.app.core.ChatsViewModel
 import org.nexus.app.core.Message
 import org.nexus.app.core.Route
 import org.nexus.app.core.StickersViewModel
@@ -99,6 +104,7 @@ import org.nexus.app.mesh.askForWifi
 import org.nexus.app.mesh.bluetoothOn
 import org.nexus.app.mesh.granted
 import org.nexus.app.mesh.wifiOn
+import org.nexus.app.ui.ChatAvatar
 import org.nexus.app.ui.Composer
 import org.nexus.app.ui.Glyph
 import org.nexus.app.ui.Notice
@@ -110,8 +116,12 @@ import org.nexus.app.ui.timeLabel
 @Composable
 fun ConversationScreen(
     chat: Chat,
+    vm: ChatsViewModel,
+    /** A message to scroll to, until [onShown]. */
+    shown: String?,
+    onShown: () -> Unit,
     onBack: () -> Unit,
-    onSend: suspend (String) -> String?,
+    onSend: suspend (text: String, replyTo: String?) -> String?,
     saving: Boolean,
     onCall: (video: Boolean) -> Unit,
     /** In bytes, for a file. */
@@ -245,42 +255,91 @@ fun ConversationScreen(
     }
     val list = rememberLazyListState()
     // Follow new messages. The list is reversed, so item 0 is the newest.
-    LaunchedEffect(chat.messages.size) { list.animateScrollToItem(0) }
+    LaunchedEffect(chat.messages.size) { if (shown == null) list.animateScrollToItem(0) }
+    var replyingTo by rememberSaveable { mutableStateOf<String?>(null) }
+    val answered = chat.messages.find { it.id == replyingTo }
+    /** Stands out for a moment. */
+    var found by remember { mutableStateOf<String?>(null) }
+    fun show(id: String) {
+        val index = chat.messages.asReversed().indexOfFirst { it.id == id }
+        if (index < 0) {
+            error = "Message not found" to "It is too old to show here, or was deleted."
+            return
+        }
+        scope.launch {
+            found = id
+            list.animateScrollToItem(index)
+            delay(1.5.seconds)
+            found = null
+        }
+    }
+    LaunchedEffect(shown) {
+        if (shown != null) {
+            show(shown)
+            onShown()
+        }
+    }
+    fun act(title: String, action: suspend () -> String?) {
+        scope.launch { error = action()?.let { title to it } }
+    }
+    fun author(message: Message) = if (message.mine) "You" else chat.name
+    var info by rememberSaveable { mutableStateOf(false) }
+    if (info) ChatInfo(chat, { act("Not saved") { vm.setKeepHours(chat.id, it) } }, { act("Not saved") { vm.setWallpaper(chat.id, it) } }) { info = false }
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(chat.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        RoutePill(chat.route)
-                    }
-                },
-                navigationIcon = { IconButton(onBack) { Glyph(R.drawable.ic_back, "Back", tint = MaterialTheme.colorScheme.onSurface) } },
-                actions = {
-                    if (chat.peerId != null) {
-                        val far = when {
-                            chat.onWifi -> null
-                            chat.route != Route.Direct -> "Calls need ${chat.name} nearby"
-                            !context.wifiOn() -> "Turn on Wi-Fi to call. No network is needed."
-                            else -> null
+            Column {
+                TopAppBar(
+                    title = {
+                        Row(Modifier.clickable(onClickLabel = "Chat info") { info = true }, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                            ChatAvatar(chat, Modifier.size(40.dp))
+                            Column {
+                                Text(chat.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                RoutePill(chat.route)
+                            }
                         }
-                        val reach = { if (!context.wifiOn()) context.askForWifi() }
-                        CallButton(R.drawable.ic_call, "Voice call", far, reach) { onCall(false) }
-                        CallButton(R.drawable.ic_videocam, "Video call", far ?: "Video is off while saving battery".takeIf { saving }, reach.takeIf { far != null }) { onCall(true) }
+                    },
+                    navigationIcon = { IconButton(onBack) { Glyph(R.drawable.ic_back, "Back", tint = MaterialTheme.colorScheme.onSurface) } },
+                    actions = {
+                        if (chat.peerId != null) {
+                            val far = when {
+                                chat.onWifi -> null
+                                chat.route != Route.Direct -> "Calls need ${chat.name} nearby"
+                                !context.wifiOn() -> "Turn on Wi-Fi to call. No network is needed."
+                                else -> null
+                            }
+                            val reach = { if (!context.wifiOn()) context.askForWifi() }
+                            CallButton(R.drawable.ic_call, "Voice call", far, reach) { onCall(false) }
+                            CallButton(R.drawable.ic_videocam, "Video call", far ?: "Video is off while saving battery".takeIf { saving }, reach.takeIf { far != null }) { onCall(true) }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                )
+                chat.pinned?.let { pinned ->
+                    Surface(color = MaterialTheme.colorScheme.surface) {
+                        Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Show") { show(pinned.id) }.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Quote("📌 ${author(pinned)}", pinned.preview(), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                            IconButton({ act("Not unpinned") { vm.pin(chat.id, null) } }) { Glyph(R.drawable.ic_close, "Unpin") }
+                        }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-            )
+                }
+            }
         },
         bottomBar = {
             Surface {
                 Column(Modifier.navigationBarsPadding().imePadding()) {
                     error?.let { (title, text) -> Notice(title, text.replaceFirstChar(Char::uppercase), Modifier.padding(8.dp)) }
                     recorder.startedAt?.let { RecordingRow(it) }
+                    answered?.let {
+                        Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Quote("Reply to ${author(it)}", it.preview(), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                            IconButton({ replyingTo = null }) { Glyph(R.drawable.ic_close, "Cancel reply") }
+                        }
+                    }
                     Composer(
                         hint = if (chat.route == Route.Queued) "Message, sends when in range" else "Message",
                         onSend = {
-                            error = onSend(it)?.let { reason -> "Message not saved" to reason }
+                            error = onSend(it, answered?.id)?.let { reason -> "Message not saved" to reason }
+                            if (error == null) replyingTo = null
                             // Saved either way. Asks once per visit, so that a no stays a no.
                             if (error == null && !askedForRadio && !context.bluetoothOn() && !context.wifiOn()) {
                                 askedForRadio = true
@@ -315,15 +374,33 @@ fun ConversationScreen(
         containerColor = MaterialTheme.colorScheme.background,
     ) { inner ->
         LazyColumn(
-            Modifier.fillMaxSize().padding(inner),
+            Modifier.fillMaxSize().padding(inner).wallpaper(chat.peerId, chat.wallpaper),
             state = list,
             reverseLayout = true,
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             items(chat.messages.asReversed(), key = { it.id }) { message ->
+                val quoted = message.replyTo?.let { id ->
+                    val original = chat.messages.find { it.id == id }
+                    Quoted(original?.let(::author) ?: "Reply", original?.preview() ?: "Message not on this phone") { show(id) }
+                }
                 Bubble(
-                    message, saving, isStuck(message, now), player, Modifier.animateItem(),
+                    message, saving, isStuck(message, now), player,
+                    Modifier.animateItem().background(if (message.id == found) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else Color.Transparent, RoundedCornerShape(16.dp))
+                        .then(if (chat.peerId != null) Modifier.swipeToReply { replyingTo = message.id } else Modifier),
+                    chat.name, quoted,
+                    onReact = { act("No reaction sent") { vm.react(message.id, it) } },
+                    menu = { close ->
+                        if (chat.peerId != null) {
+                            ReactionPicker(message.myReaction) { close(); act("No reaction sent") { vm.react(message.id, it) } }
+                            DropdownMenuItem({ Text("Reply") }, { close(); replyingTo = message.id })
+                        }
+                        if (message.text.isNotEmpty()) DropdownMenuItem({ Text("Copy") }, { close(); context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Nexus message", message.text)) })
+                        DropdownMenuItem({ Text(if (message.starred) "Unstar" else "Star") }, { close(); act("Not saved") { vm.star(message.id, !message.starred) } })
+                        val pinned = chat.pinned?.id == message.id
+                        DropdownMenuItem({ Text(if (pinned) "Unpin" else "Pin") }, { close(); act("Not saved") { vm.pin(chat.id, message.id.takeIf { !pinned }) } })
+                    },
                     onSms = { smsText = message.text },
                     onOpen = {
                         val name = message.file?.name.orEmpty()
@@ -402,6 +479,10 @@ private fun Bubble(
     stuck: Boolean,
     player: VoicePlayer,
     modifier: Modifier,
+    friend: String,
+    quoted: Quoted?,
+    onReact: (String) -> Unit,
+    menu: @Composable (close: () -> Unit) -> Unit,
     onSms: () -> Unit,
     onOpen: () -> Unit,
     onPlay: () -> Unit,
@@ -416,32 +497,49 @@ private fun Bubble(
     // Ours is here from the start, others once they are complete.
     var broken by remember { mutableStateOf(false) }
     if (file?.media != null && !broken && (file.state == FileState.READY || file.state == FileState.SENDING)) {
-        StickerBubble(message, file.media == Media.GIF, saving, modifier, { broken = true }, sticker, kept, onUnkeep, onKeep, onForward, onRemove)
+        StickerBubble(message, file.media == Media.GIF, saving, modifier, friend, onReact, menu, { broken = true }, sticker, kept, onUnkeep, onKeep, onForward, onRemove)
         return
     }
     val content = if (message.mine) Color.White else MaterialTheme.colorScheme.onSurface
     // The corner nearest the sender is tighter, like a speech tail.
     val shape = RoundedCornerShape(16.dp, 16.dp, if (message.mine) 4.dp else 16.dp, if (message.mine) 16.dp else 4.dp)
     Column(modifier.fillMaxWidth(), horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start) {
-        Column(
-            Modifier
-                .widthIn(max = 300.dp)
-                .background(if (message.mine) palette.outgoing else palette.incoming, shape)
-                .padding(12.dp, 8.dp),
-            Arrangement.spacedBy(4.dp),
-        ) {
-            message.file?.let {
-                if (it.voiceMs != null) VoiceContent(it, message, player, content, onPlay, onRemove)
-                else FileContent(it, message, saving, content, onOpen, onRemove)
+        var open by remember { mutableStateOf(false) }
+        Box {
+            Column(
+                Modifier
+                    .widthIn(max = 300.dp)
+                    .clip(shape)
+                    .background(if (message.mine) palette.outgoing else palette.incoming)
+                    .combinedClickable(onLongClickLabel = "More", onLongClick = { open = true }) {}
+                    .padding(12.dp, 8.dp),
+                Arrangement.spacedBy(4.dp),
+            ) {
+                quoted?.let { Quote(it.author, it.text, content, Modifier.clickable(onClickLabel = "Show") { it.onShow() }) }
+                message.file?.let {
+                    if (it.voiceMs != null) VoiceContent(it, message, player, content, onPlay, onRemove)
+                    else FileContent(it, message, saving, content, onOpen, onRemove)
+                }
+                if (message.text.isNotEmpty()) Text(message.text, color = content)
+                Details(message, content, Modifier.align(Alignment.End))
             }
-            if (message.text.isNotEmpty()) Text(message.text, color = content)
-            Row(Modifier.align(Alignment.End), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-                Text(timeLabel(message.sentAt), style = MaterialTheme.typography.labelSmall, color = content)
-                Glyph(R.drawable.ic_lock, "Encrypted", Modifier.size(11.dp), content)
-                if (message.mine) DeliveryTick(message.delivery, content)
-            }
+            DropdownMenu(open, { open = false }) { menu { open = false } }
         }
+        Reactions(message, friend) { onReact("") }
         if (stuck) TextButton(onSms) { Text("Send via SMS or WhatsApp", style = MaterialTheme.typography.labelMedium) }
+    }
+}
+
+/** What a message answers. */
+private class Quoted(val author: String, val text: String, val onShow: () -> Unit)
+
+@Composable
+private fun Details(message: Message, content: Color, modifier: Modifier) {
+    Row(modifier, Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+        if (message.starred) Text("★", Modifier.semantics { contentDescription = "Starred" }, style = MaterialTheme.typography.labelSmall, color = content)
+        Text(timeLabel(message.sentAt), style = MaterialTheme.typography.labelSmall, color = content)
+        Glyph(R.drawable.ic_lock, "Encrypted", Modifier.size(11.dp), content)
+        if (message.mine) DeliveryTick(message.delivery, content)
     }
 }
 
@@ -452,6 +550,9 @@ private fun StickerBubble(
     gif: Boolean,
     saving: Boolean,
     modifier: Modifier,
+    friend: String,
+    onReact: (String) -> Unit,
+    menu: @Composable (close: () -> Unit) -> Unit,
     onBroken: () -> Unit,
     sticker: @Composable (Modifier, onLoaded: (Drawable?) -> Unit, playing: Boolean) -> Unit,
     kept: suspend () -> StickerRecord?,
@@ -460,7 +561,7 @@ private fun StickerBubble(
     onForward: () -> Unit,
     onRemove: () -> Unit,
 ) {
-    var menu by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(false) }
     var playing by rememberSaveable { mutableStateOf(true) }
     var ratio by rememberSaveable { mutableFloatStateOf(1f) }
     val moves = gif && Build.VERSION.SDK_INT >= 28
@@ -471,7 +572,7 @@ private fun StickerBubble(
                 Modifier.combinedClickable(
                     onClickLabel = if (!moves) null else if (runs) "Pause" else "Play",
                     onLongClickLabel = "More",
-                    onLongClick = { menu = true },
+                    onLongClick = { open = true },
                 ) { if (moves) playing = !playing },
                 Alignment.Center,
             ) {
@@ -481,24 +582,22 @@ private fun StickerBubble(
                     runs,
                 )
                 if (moves && !runs) Glyph(R.drawable.ic_play, null, Modifier.size(44.dp).background(Color.Black.copy(alpha = 0.5f), CircleShape).padding(8.dp), Color.White)
-                DropdownMenu(menu, { menu = false }) {
+                DropdownMenu(open, { open = false }) {
+                    menu { open = false }
                     val mine by produceState<StickerRecord?>(null) { value = kept() }
                     // The user's own stickers are in the collection anyway, and would be lost here.
                     if (mine?.custom != true) DropdownMenuItem(
                         { Text(if (mine == null) "Add to favorites" else "Remove from favorites") },
-                        { menu = false; mine?.let { onUnkeep(it.id) } ?: onKeep() },
+                        { open = false; mine?.let { onUnkeep(it.id) } ?: onKeep() },
                     )
-                    DropdownMenuItem({ Text("Forward") }, { menu = false; onForward() })
-                    DropdownMenuItem({ Text("Delete") }, { menu = false; onRemove() })
+                    DropdownMenuItem({ Text("Forward") }, { open = false; onForward() })
+                    DropdownMenuItem({ Text("Delete") }, { open = false; onRemove() })
                 }
             }
             val content = if (gif && message.mine) Color.White else MaterialTheme.colorScheme.onSurface
-            Row(Modifier.align(Alignment.End).padding(horizontal = 4.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-                Text(timeLabel(message.sentAt), style = MaterialTheme.typography.labelSmall, color = content)
-                Glyph(R.drawable.ic_lock, "Encrypted", Modifier.size(11.dp), content)
-                if (message.mine) DeliveryTick(message.delivery, content)
-            }
+            Details(message, content, Modifier.align(Alignment.End).padding(horizontal = 4.dp))
         }
+        Reactions(message, friend) { onReact("") }
     }
 }
 

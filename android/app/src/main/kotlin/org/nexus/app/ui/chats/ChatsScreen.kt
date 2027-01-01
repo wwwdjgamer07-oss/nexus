@@ -54,9 +54,8 @@ import org.nexus.app.core.Chat
 import org.nexus.app.core.ChatsViewModel
 import org.nexus.app.core.Device
 import org.nexus.app.core.Message
-import org.nexus.app.core.ffi.Media
 import org.nexus.app.core.keyPrefix
-import org.nexus.app.ui.Avatar
+import org.nexus.app.ui.ChatAvatar
 import org.nexus.app.ui.ConservationBanner
 import org.nexus.app.ui.DeviceBadge
 import org.nexus.app.ui.Glyph
@@ -179,7 +178,7 @@ private fun RequestRow(chat: Chat, onAccept: suspend (String) -> String?, onDecl
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
     Row(modifier.fillMaxWidth().padding(16.dp, 10.dp), Arrangement.spacedBy(12.dp)) {
-        Avatar(chat.name)
+        ChatAvatar(chat)
         Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
             Text(chat.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("Wants to be friends. Anyone can use any name, so compare the key with them: ${keyPrefix(peerId)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -201,7 +200,7 @@ private fun ChatRow(chat: Chat, modifier: Modifier, onClick: () -> Unit) {
         modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp, 10.dp),
         Arrangement.spacedBy(12.dp),
     ) {
-        Avatar(chat.name)
+        ChatAvatar(chat)
         Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 Text(chat.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -232,11 +231,3 @@ private fun ChatRow(chat: Chat, modifier: Modifier, onClick: () -> Unit) {
         }
     }
 }
-
-private fun Message.preview() = file?.run {
-    when (media) {
-        Media.STICKER -> "Sticker"
-        Media.GIF -> "GIF"
-        null -> voiceMs?.let { "Voice note, ${durationLabel(it.toInt())}" } ?: name
-    }
-} ?: text

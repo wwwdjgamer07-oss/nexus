@@ -85,7 +85,7 @@ impl Core {
         self.gateway.load(Ordering::Relaxed) && !lock(&self.shared).files_paused()
     }
 
-    fn announce(&self) {
+    pub(super) fn announce(&self) {
         self.profile_version.fetch_add(1, Ordering::Relaxed);
     }
 
@@ -139,8 +139,17 @@ impl Core {
             met.insert(id, name.clone());
         }
         if let Some(friend) = private.peer(&id)?.filter(|p| p.trusted) {
-            // Became a friend before choosing a name. Names that the user gave stay.
-            if friend.display_name == UNNAMED && !name.is_empty() {
+            if name.is_empty() {
+                return Ok(true);
+            }
+            // Names that the user gave stay. Others follow what the friend calls themselves.
+            let known = private.friend_name(&id)?;
+            let follows =
+                friend.display_name == UNNAMED || known.as_ref() == Some(&friend.display_name);
+            if known.as_ref() != Some(&name) {
+                private.set_friend_name(&id, &name)?;
+            }
+            if follows && friend.display_name != name {
                 self.befriend(&private, id, x25519_public, &name, now)?;
             }
             return Ok(true);
@@ -211,7 +220,7 @@ pub(super) fn fits_request(private: &PrivateDb, chat: &Id, text: &str) -> Result
 }
 
 /// Without characters that could hide or reorder the text around a name.
-fn clean_name(name: &str) -> String {
+pub(super) fn clean_name(name: &str) -> String {
     let hidden = |c: char| {
         c.is_control()
             || matches!(c, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')

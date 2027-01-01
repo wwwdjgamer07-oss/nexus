@@ -65,6 +65,11 @@ const CALL_RINGING: u8 = 15;
 const CALL_DIRECT: u8 = 16;
 /// Name and password of the Wi-Fi that the sender opened for its friends. Empty once it is gone.
 const MESH_WIFI: u8 = 17;
+/// To friends only: hash of the sender's avatar, or zeros, then the text about them.
+const DETAILS: u8 = 18;
+/// The avatar named in `DETAILS` is missing.
+const AVATAR_WANTED: u8 = 19;
+const AVATAR: u8 = 20;
 pub(super) const MAX_TUNNEL: usize = 16 * 1024;
 /// Renewed with every hello, so it ends soon after the gateway is gone.
 const GATEWAY_LIFETIME_MS: i64 = 11 * 60_000;
@@ -676,6 +681,23 @@ impl Link {
                 let key = session.remote_x25519().ok_or(CoreError::Protocol)?;
                 self.core.meet(*peer, key, wants_us, &name, now)
             }
+            DETAILS => {
+                let hash = r.take()?;
+                let about = std::str::from_utf8(r.0).map_err(|_| CoreError::Protocol)?;
+                let (changed, missing) = self.core.take_details(peer, hash, about)?;
+                if missing {
+                    state.frames.push_back(vec![AVATAR_WANTED]);
+                }
+                Ok(changed)
+            }
+            AVATAR_WANTED => {
+                r.end()?;
+                if let Some(avatar) = self.core.avatar_for(peer)? {
+                    state.frames.push_back([&[AVATAR][..], &avatar].concat());
+                }
+                Ok(false)
+            }
+            AVATAR => self.core.take_avatar(peer, r.0),
             GATEWAY_OFF => {
                 r.end()?;
                 // shortcut: a third phone may repeat the old beacon until it expires, in 11 minutes
@@ -778,8 +800,12 @@ impl Link {
         } else if arrived {
             // Status first: after a crash in between, it is sent twice rather than shown as lost.
             private.set_delivery_by_outbox(id, Delivery::Delivered)?;
+            private.end_signal(id)?;
             shared.ack_lkq(id)?;
-        } else if relayed && !private.set_delivery_by_outbox(id, Delivery::Sent)? {
+        } else if relayed
+            && !private.set_delivery_by_outbox(id, Delivery::Sent)?
+            && !private.is_signal(id)?
+        {
             // Carried for somebody else: the next device is responsible now.
             shared.ack_lkq(id)?;
         } else {
@@ -819,6 +845,9 @@ impl Link {
             let (wanted, name) = self.core.introduction(&peer)?;
             let frame = [&[PROFILE, u8::from(wanted)][..], name.as_bytes()].concat();
             state.frames.push_back(frame);
+            if let Some(details) = self.core.details_for(&peer)? {
+                state.frames.push_back([&[DETAILS][..], &details].concat());
+            }
         }
         if state.gateway_told != gateway {
             state.gateway_told = gateway;
@@ -1279,13 +1308,17 @@ mod tests {
         b.decline_friend(to_hex(&id_a)).unwrap();
         assert_eq!(b.chats(0).unwrap().len(), 1, "a friend was deleted");
 
-        // A name chosen later replaces the placeholder, but not a name that the user gave.
+        // A name chosen later replaces the placeholder and is followed, but not once the user gave one.
         assert_eq!(a.chats(0).unwrap()[0].name, "Nexus user");
-        for name in ["Bob", "Eve"] {
+        for name in ["Bob", "Bobby"] {
             b.set_own_name(name.into()).unwrap();
             run(&la, &lb, 0);
-            assert_eq!(a.chats(0).unwrap()[0].name, "Bob");
+            assert_eq!(a.chats(0).unwrap()[0].name, name);
         }
+        a.add_contact(b.contact_code(), "My Bob".into(), 0).unwrap();
+        b.set_own_name("Eve".into()).unwrap();
+        run(&la, &lb, 0);
+        assert_eq!(a.chats(0).unwrap()[0].name, "My Bob");
     }
 
     #[test]

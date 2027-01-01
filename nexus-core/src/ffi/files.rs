@@ -299,12 +299,14 @@ impl Core {
                 }
                 file
             }
+            None if private.is_gone(&part.id)? => return Ok(Received::File),
             None => {
                 private.expire_files(now)?;
                 let file = part.info(FileState::NoRoom);
                 let sent_at = part.sent_at.min(now);
                 let message = message(part.id, chat, Some(sender), sent_at);
                 private.insert_file(&message, &file, None, now)?;
+                private.message_arrived(&part.id, now)?;
                 file
             }
         };

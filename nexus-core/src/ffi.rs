@@ -1,6 +1,7 @@
 //! The Kotlin boundary. IDs cross as hex, private keys never do: the only secret passed in is
 //! the 32-byte storage key, and nothing secret is ever returned.
 
+mod chat;
 mod files;
 mod friends;
 mod link;
@@ -48,6 +49,12 @@ pub enum CoreError {
     InvalidName,
     #[error("a message needs 1 to {MAX_TEXT} bytes")]
     InvalidMessage,
+    #[error("the text about you can have up to 140 characters")]
+    InvalidAbout,
+    #[error("an avatar is a still WebP of at most 256 pixels and 25 kB")]
+    InvalidAvatar,
+    #[error("this message is not here")]
+    UnknownMessage,
     #[error("conversation not found")]
     UnknownChat,
     #[error("the sender is not a contact")]
@@ -106,6 +113,15 @@ pub struct ChatRecord {
     pub unread: u32,
     /// From somebody who is not a friend yet. Accept or decline before answering.
     pub request: bool,
+    /// The friend's own words.
+    pub about: String,
+    /// Changes with the friend's picture; see [`Core::avatar`].
+    pub avatar_id: Option<String>,
+    pub pinned: Option<MessageRecord>,
+    /// See [`Core::set_wallpaper`].
+    pub wallpaper: u32,
+    /// New messages disappear after this time. 0 = never.
+    pub keep_hours: u32,
     /// Oldest first.
     pub messages: Vec<MessageRecord>,
 }
@@ -119,6 +135,11 @@ pub struct MessageRecord {
     pub delivery: Delivery,
     /// Set for a file; the text is empty then.
     pub file: Option<FileRecord>,
+    pub my_reaction: Option<String>,
+    pub their_reaction: Option<String>,
+    /// The message that this one answers. It may not be here.
+    pub reply_to: Option<String>,
+    pub starred: bool,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -233,6 +254,7 @@ impl Core {
         // Picks up messages saved just before a crash.
         flush(&private, &shared, &identity, now)?;
         private.expire_files(now)?;
+        private.expire_travellers(now)?;
         Ok(Arc::new(Self {
             routes: Mutex::new(RoutingTable::load(&private, identity.peer_id(), now)?),
             battery_pct: AtomicU8::new(100),
@@ -304,6 +326,7 @@ impl Core {
 
     pub fn chats(&self, now: i64) -> Result<Vec<ChatRecord>> {
         let private = lock(&self.private);
+        private.prune_messages(now)?;
         let shared = lock(&self.shared);
         let mut chats = Vec::new();
         for c in private.conversations()? {
@@ -311,33 +334,43 @@ impl Core {
                 Some(peer) => !private.is_trusted(peer)?,
                 None => false,
             };
+            let mut reactions = private.reactions(&c.id)?;
+            let replies = private.replies(&c.id)?;
+            let starred = private.starred_ids(&c.id)?;
             let mut messages = Vec::new();
             for (m, outbox_id) in private.messages(&c.id, MESSAGES_PER_CHAT)? {
-                // The outbox drops expired items, so a missing one was never delivered.
-                let expired = m.delivery == Delivery::Queued
-                    && match outbox_id {
-                        Some(id) => !shared.is_queued(id, now)?,
-                        None => false,
-                    };
+                let id = m.id;
+                let (my_reaction, their_reaction) = reactions.remove(&id).unwrap_or_default();
                 messages.push(MessageRecord {
-                    file: self.file_record(&private, &m.id)?,
-                    id: to_hex(&m.id),
-                    mine: m.sender_id.is_none(),
-                    text: m.body,
-                    sent_at: m.sent_at,
-                    delivery: if expired {
-                        Delivery::Failed
-                    } else {
-                        m.delivery
-                    },
+                    my_reaction,
+                    their_reaction,
+                    reply_to: replies.get(&id).map(|t| to_hex(t)),
+                    starred: starred.contains(&id),
+                    ..self.message_record(&private, &shared, m, outbox_id, now)?
                 });
             }
+            let settings = private.chat_settings(&c.id)?;
+            let pinned = match settings.pinned {
+                Some(id) => private.message_with_outbox(&id)?,
+                None => None,
+            };
+            let (about, avatar) = match &c.peer_id {
+                Some(peer) => private.friend_summary(peer)?,
+                None => Default::default(),
+            };
             chats.push(ChatRecord {
                 id: to_hex(&c.id),
                 peer_id: c.peer_id.map(|p| to_hex(&p)),
                 name: c.title,
                 unread: c.unread,
                 request,
+                about,
+                avatar_id: avatar.map(|id| to_hex(&id)),
+                pinned: pinned
+                    .map(|(m, outbox)| self.message_record(&private, &shared, m, outbox, now))
+                    .transpose()?,
+                wallpaper: settings.wallpaper,
+                keep_hours: settings.keep_ms.map_or(0, |ms| (ms / 3_600_000) as u32),
                 messages,
             });
         }
@@ -352,20 +385,7 @@ impl Core {
     /// Saves the message, then seals and queues it. Once this returns, the message is safe:
     /// if the queue is full it stays saved and is queued later.
     pub fn send_message(&self, chat_id: String, text: String, now: i64) -> Result<()> {
-        if text.trim().is_empty() || text.len() > MAX_TEXT {
-            return Err(CoreError::InvalidMessage);
-        }
-        let private = lock(&self.private);
-        let (chat, _) = recipient(&private, &chat_id)?;
-        private.insert_message(&Message {
-            id: private.new_id()?,
-            conversation_id: chat,
-            sender_id: None,
-            body: text,
-            sent_at: now,
-            delivery: Delivery::Queued,
-        })?;
-        flush(&private, &lock(&self.shared), &self.identity, now)
+        self.send_reply(chat_id, text, None, now)
     }
 
     pub fn status(&self, now: i64) -> Result<StatusRecord> {
@@ -399,8 +419,13 @@ impl Core {
                 expires_at: g.expires_at,
             });
         }
+        let mut counts = shared.counts(now)?;
+        // Reactions and the like are no messages to the user.
+        counts.queued_messages = counts
+            .queued_messages
+            .saturating_sub(private.queued_signals()?);
         Ok(StatusRecord {
-            counts: shared.counts(now)?,
+            counts,
             strangers: self.strangers(&private)?,
             peers,
             gateways,
@@ -410,6 +435,39 @@ impl Core {
 
 /// Not exported: only links call these.
 impl Core {
+    /// Without what [`Self::chats`] adds: reactions, the reply and the star.
+    fn message_record(
+        &self,
+        private: &PrivateDb,
+        shared: &SharedDb,
+        m: Message,
+        outbox_id: Option<i64>,
+        now: i64,
+    ) -> Result<MessageRecord> {
+        // The outbox drops expired items, so a missing one was never delivered.
+        let expired = m.delivery == Delivery::Queued
+            && match outbox_id {
+                Some(id) => !shared.is_queued(id, now)?,
+                None => false,
+            };
+        Ok(MessageRecord {
+            file: self.file_record(private, &m.id)?,
+            id: to_hex(&m.id),
+            mine: m.sender_id.is_none(),
+            text: m.body,
+            sent_at: m.sent_at,
+            delivery: if expired {
+                Delivery::Failed
+            } else {
+                m.delivery
+            },
+            my_reaction: None,
+            their_reaction: None,
+            reply_to: None,
+            starred: false,
+        })
+    }
+
     /// Opens an envelope addressed to this device and saves the message or part of a file.
     /// Repeats are ignored.
     fn receive_envelope(&self, envelope: &Envelope, now: i64) -> Result<Received> {
@@ -433,8 +491,11 @@ impl Core {
             let part = Part::parse(&content).ok_or(CoreError::InvalidEnvelope)?;
             return self.receive_part(private, sender, conversation_id, &part, now);
         }
+        if let Some(done) = Self::receive_signal(private, &conversation_id, friend, &content) {
+            return done;
+        }
         let (id, sent_at, body) = parse_content(&content).ok_or(CoreError::InvalidEnvelope)?;
-        if private.message(&id)?.is_some() {
+        if private.message(&id)?.is_some() || private.is_gone(&id)? {
             return Ok(Received::Saved);
         }
         if !friend && !friends::fits_request(private, &conversation_id, &body)? {
@@ -449,6 +510,7 @@ impl Core {
             sent_at: sent_at.min(now),
             delivery: Delivery::Delivered,
         })?;
+        private.message_arrived(&id, now)?;
         Ok(Received::Saved)
     }
 }
@@ -480,6 +542,16 @@ fn recipient(private: &PrivateDb, chat_id: &str) -> Result<(Id, Peer)> {
 /// Hands every saved but unqueued message to the outbox. The two databases cannot share a
 /// transaction, so a crash can queue one twice; the recipient drops the repeat by its ID.
 fn flush(private: &PrivateDb, shared: &SharedDb, identity: &Identity, now: i64) -> Result<()> {
+    flush_messages(private, shared, identity, now)?;
+    chat::flush_signals(private, shared, identity, now)
+}
+
+fn flush_messages(
+    private: &PrivateDb,
+    shared: &SharedDb,
+    identity: &Identity,
+    now: i64,
+) -> Result<()> {
     let waiting = private.unqueued_messages()?;
     if waiting.is_empty() {
         return Ok(());

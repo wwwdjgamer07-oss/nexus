@@ -111,6 +111,12 @@ fn databases_are_isolated() {
             "mail_received",
             "mail_state",
             "stickers",
+            "friend_profiles",
+            "reactions",
+            "replies",
+            "signals",
+            "gone_messages",
+            "last_message",
             "file_parts"
         ])
     );

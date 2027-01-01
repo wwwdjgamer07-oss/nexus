@@ -25,6 +25,11 @@ pub struct StickerRecord {
 
 /// Whether this is a WebP that is safe to decode here, and animated. `None` if not.
 fn animated(content: &[u8]) -> Option<bool> {
+    picture(content, MAX_EDGE)
+}
+
+/// [`animated`] for another size.
+pub(super) fn picture(content: &[u8], max_edge: u32) -> Option<bool> {
     let body = content.strip_prefix(b"RIFF")?.get(4..)?;
     let body = body.strip_prefix(b"WEBP")?;
     let (kind, rest) = body.split_first_chunk::<4>()?;
@@ -52,7 +57,7 @@ fn animated(content: &[u8]) -> Option<bool> {
         _ => return None,
     };
     let limit = if animated { MAX_ANIMATED } else { MAX_STICKER };
-    let edge = 1..=MAX_EDGE;
+    let edge = 1..=max_edge;
     (edge.contains(&width) && edge.contains(&height) && content.len() <= limit).then_some(animated)
 }
 
@@ -195,7 +200,10 @@ pub(super) mod tests {
             let bytes = std::fs::read(file.unwrap().path()).unwrap();
             assert!(!bytes.windows(40).any(|w| w == &one[..40]), "not sealed");
         }
-        assert_eq!(core.kept_sticker(two.clone()).unwrap().as_ref(), Some(&kept[0]));
+        assert_eq!(
+            core.kept_sticker(two.clone()).unwrap().as_ref(),
+            Some(&kept[0])
+        );
         core.remove_sticker(kept[1].id.clone()).unwrap();
         assert_eq!(core.kept_sticker(one.clone()).unwrap(), None);
         assert_eq!(core.stickers().unwrap().len(), 1);

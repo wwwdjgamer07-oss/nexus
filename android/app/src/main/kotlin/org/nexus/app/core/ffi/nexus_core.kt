@@ -787,6 +787,26 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_nexus_core_checksum_method_core_status(
     ): Int
+    external fun uniffi_nexus_core_checksum_method_core_avatar(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_own_profile(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_pin_message(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_react(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_send_reply(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_set_keep_hours(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_set_own_details(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_set_starred(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_set_wallpaper(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_starred(
+    ): Int
     external fun uniffi_nexus_core_checksum_method_core_file_content(
     ): Int
     external fun uniffi_nexus_core_checksum_method_core_remove_file(
@@ -894,6 +914,26 @@ internal object UniffiLib {
     external fun uniffi_nexus_core_fn_method_core_set_profile(`ptr`: Long,`profile`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_nexus_core_fn_method_core_status(`ptr`: Long,`now`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_nexus_core_fn_method_core_avatar(`ptr`: Long,`peerId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_nexus_core_fn_method_core_own_profile(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_nexus_core_fn_method_core_pin_message(`ptr`: Long,`chatId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_nexus_core_fn_method_core_react(`ptr`: Long,`messageId`: RustBuffer.ByValue,`emoji`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_nexus_core_fn_method_core_send_reply(`ptr`: Long,`chatId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`replyTo`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_nexus_core_fn_method_core_set_keep_hours(`ptr`: Long,`chatId`: RustBuffer.ByValue,`hours`: Int,`now`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_nexus_core_fn_method_core_set_own_details(`ptr`: Long,`about`: RustBuffer.ByValue,`avatar`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_nexus_core_fn_method_core_set_starred(`ptr`: Long,`messageId`: RustBuffer.ByValue,`on`: Byte,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_nexus_core_fn_method_core_set_wallpaper(`ptr`: Long,`chatId`: RustBuffer.ByValue,`wallpaper`: Int,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_nexus_core_fn_method_core_starred(`ptr`: Long,`now`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_nexus_core_fn_method_core_file_content(`ptr`: Long,`messageId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1148,6 +1188,36 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_core_status() and 0xFFFF) != 6994) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_avatar() and 0xFFFF) != 49058) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_own_profile() and 0xFFFF) != 52244) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_pin_message() and 0xFFFF) != 36089) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_react() and 0xFFFF) != 5869) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_send_reply() and 0xFFFF) != 20019) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_set_keep_hours() and 0xFFFF) != 31068) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_set_own_details() and 0xFFFF) != 41657) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_set_starred() and 0xFFFF) != 41479) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_set_wallpaper() and 0xFFFF) != 42463) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_starred() and 0xFFFF) != 65533) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_core_file_content() and 0xFFFF) != 64073) {
@@ -1814,6 +1884,49 @@ public interface CoreInterface {
     
     fun `status`(`now`: kotlin.Long): StatusRecord
     
+    fun `avatar`(`peerId`: kotlin.String): kotlin.ByteArray?
+    
+    fun `ownProfile`(): ProfileRecord
+    
+    /**
+     * At most one per chat, and only on this phone.
+     */
+    fun `pinMessage`(`chatId`: kotlin.String, `messageId`: kotlin.String?)
+    
+    /**
+     * One per person and message. Empty takes it back.
+     */
+    fun `react`(`messageId`: kotlin.String, `emoji`: kotlin.String, `now`: kotlin.Long)
+    
+    /**
+     * Like [`Self::send_message`]. `reply_to` is a message of the same chat.
+     */
+    fun `sendReply`(`chatId`: kotlin.String, `text`: kotlin.String, `replyTo`: kotlin.String?, `now`: kotlin.Long)
+    
+    /**
+     * Deletes messages from now on this many hours after they came, on this phone only.
+     * 0 keeps them.
+     */
+    fun `setKeepHours`(`chatId`: kotlin.String, `hours`: kotlin.UInt, `now`: kotlin.Long)
+    
+    /**
+     * Only friends get these two, and only over a direct link. The avatar is a still WebP of at
+     * most 256 pixels and 25 kB.
+     */
+    fun `setOwnDetails`(`about`: kotlin.String, `avatar`: kotlin.ByteArray?)
+    
+    fun `setStarred`(`messageId`: kotlin.String, `on`: kotlin.Boolean)
+    
+    /**
+     * 0 is drawn from the friend's key; the rest is up to the app.
+     */
+    fun `setWallpaper`(`chatId`: kotlin.String, `wallpaper`: kotlin.UInt)
+    
+    /**
+     * Newest first, from all chats.
+     */
+    fun `starred`(`now`: kotlin.Long): List<StarredRecord>
+    
     /**
      * A complete file that somebody sent us, or a voice note of ours.
      */
@@ -2167,6 +2280,182 @@ open class Core: Disposable, AutoCloseable, CoreInterface
     callWithHandle {
     uniffiRustCallWithError(CoreException) { _status ->
     UniffiLib.uniffi_nexus_core_fn_method_core_status(
+        it,
+        
+        FfiConverterLong.lower(`now`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(CoreException::class)override fun `avatar`(`peerId`: kotlin.String): kotlin.ByteArray? {
+            return FfiConverterOptionalByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_avatar(
+        it,
+        
+        FfiConverterString.lower(`peerId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(CoreException::class)override fun `ownProfile`(): ProfileRecord {
+            return FfiConverterTypeProfileRecord.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_own_profile(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * At most one per chat, and only on this phone.
+     */
+    @Throws(CoreException::class)override fun `pinMessage`(`chatId`: kotlin.String, `messageId`: kotlin.String?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_pin_message(
+        it,
+        
+        FfiConverterString.lower(`chatId`),
+        FfiConverterOptionalString.lower(`messageId`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * One per person and message. Empty takes it back.
+     */
+    @Throws(CoreException::class)override fun `react`(`messageId`: kotlin.String, `emoji`: kotlin.String, `now`: kotlin.Long)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_react(
+        it,
+        
+        FfiConverterString.lower(`messageId`),
+        FfiConverterString.lower(`emoji`),
+        FfiConverterLong.lower(`now`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Like [`Self::send_message`]. `reply_to` is a message of the same chat.
+     */
+    @Throws(CoreException::class)override fun `sendReply`(`chatId`: kotlin.String, `text`: kotlin.String, `replyTo`: kotlin.String?, `now`: kotlin.Long)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_send_reply(
+        it,
+        
+        FfiConverterString.lower(`chatId`),
+        FfiConverterString.lower(`text`),
+        FfiConverterOptionalString.lower(`replyTo`),
+        FfiConverterLong.lower(`now`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Deletes messages from now on this many hours after they came, on this phone only.
+     * 0 keeps them.
+     */
+    @Throws(CoreException::class)override fun `setKeepHours`(`chatId`: kotlin.String, `hours`: kotlin.UInt, `now`: kotlin.Long)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_set_keep_hours(
+        it,
+        
+        FfiConverterString.lower(`chatId`),
+        FfiConverterUInt.lower(`hours`),
+        FfiConverterLong.lower(`now`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Only friends get these two, and only over a direct link. The avatar is a still WebP of at
+     * most 256 pixels and 25 kB.
+     */
+    @Throws(CoreException::class)override fun `setOwnDetails`(`about`: kotlin.String, `avatar`: kotlin.ByteArray?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_set_own_details(
+        it,
+        
+        FfiConverterString.lower(`about`),
+        FfiConverterOptionalByteArray.lower(`avatar`),_status)
+}
+    }
+    
+    
+
+    
+    @Throws(CoreException::class)override fun `setStarred`(`messageId`: kotlin.String, `on`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_set_starred(
+        it,
+        
+        FfiConverterString.lower(`messageId`),
+        FfiConverterBoolean.lower(`on`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 0 is drawn from the friend's key; the rest is up to the app.
+     */
+    @Throws(CoreException::class)override fun `setWallpaper`(`chatId`: kotlin.String, `wallpaper`: kotlin.UInt)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_set_wallpaper(
+        it,
+        
+        FfiConverterString.lower(`chatId`),
+        FfiConverterUInt.lower(`wallpaper`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Newest first, from all chats.
+     */
+    @Throws(CoreException::class)override fun `starred`(`now`: kotlin.Long): List<StarredRecord> {
+            return FfiConverterSequenceTypeStarredRecord.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_starred(
         it,
         
         FfiConverterLong.lower(`now`),_status)
@@ -3640,6 +3929,28 @@ data class ChatRecord (
     val `request`: kotlin.Boolean
     , 
     /**
+     * The friend's own words.
+     */
+    val `about`: kotlin.String
+    , 
+    /**
+     * Changes with the friend's picture; see [`Core::avatar`].
+     */
+    val `avatarId`: kotlin.String?
+    , 
+    val `pinned`: MessageRecord?
+    , 
+    /**
+     * See [`Core::set_wallpaper`].
+     */
+    val `wallpaper`: kotlin.UInt
+    , 
+    /**
+     * New messages disappear after this time. 0 = never.
+     */
+    val `keepHours`: kotlin.UInt
+    , 
+    /**
      * Oldest first.
      */
     val `messages`: List<MessageRecord>
@@ -3664,6 +3975,11 @@ public object FfiConverterTypeChatRecord: FfiConverterRustBuffer<ChatRecord> {
             FfiConverterString.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalTypeMessageRecord.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
             FfiConverterSequenceTypeMessageRecord.read(buf),
         )
     }
@@ -3674,6 +3990,11 @@ public object FfiConverterTypeChatRecord: FfiConverterRustBuffer<ChatRecord> {
             FfiConverterString.allocationSize(value.`name`) +
             FfiConverterUInt.allocationSize(value.`unread`) +
             FfiConverterBoolean.allocationSize(value.`request`) +
+            FfiConverterString.allocationSize(value.`about`) +
+            FfiConverterOptionalString.allocationSize(value.`avatarId`) +
+            FfiConverterOptionalTypeMessageRecord.allocationSize(value.`pinned`) +
+            FfiConverterUInt.allocationSize(value.`wallpaper`) +
+            FfiConverterUInt.allocationSize(value.`keepHours`) +
             FfiConverterSequenceTypeMessageRecord.allocationSize(value.`messages`)
     )
 
@@ -3683,6 +4004,11 @@ public object FfiConverterTypeChatRecord: FfiConverterRustBuffer<ChatRecord> {
             FfiConverterString.write(value.`name`, buf)
             FfiConverterUInt.write(value.`unread`, buf)
             FfiConverterBoolean.write(value.`request`, buf)
+            FfiConverterString.write(value.`about`, buf)
+            FfiConverterOptionalString.write(value.`avatarId`, buf)
+            FfiConverterOptionalTypeMessageRecord.write(value.`pinned`, buf)
+            FfiConverterUInt.write(value.`wallpaper`, buf)
+            FfiConverterUInt.write(value.`keepHours`, buf)
             FfiConverterSequenceTypeMessageRecord.write(value.`messages`, buf)
     }
 }
@@ -4089,6 +4415,17 @@ data class MessageRecord (
      * Set for a file; the text is empty then.
      */
     val `file`: FileRecord?
+    , 
+    val `myReaction`: kotlin.String?
+    , 
+    val `theirReaction`: kotlin.String?
+    , 
+    /**
+     * The message that this one answers. It may not be here.
+     */
+    val `replyTo`: kotlin.String?
+    , 
+    val `starred`: kotlin.Boolean
     
 ){
     
@@ -4111,6 +4448,10 @@ public object FfiConverterTypeMessageRecord: FfiConverterRustBuffer<MessageRecor
             FfiConverterLong.read(buf),
             FfiConverterTypeDelivery.read(buf),
             FfiConverterOptionalTypeFileRecord.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -4120,7 +4461,11 @@ public object FfiConverterTypeMessageRecord: FfiConverterRustBuffer<MessageRecor
             FfiConverterString.allocationSize(value.`text`) +
             FfiConverterLong.allocationSize(value.`sentAt`) +
             FfiConverterTypeDelivery.allocationSize(value.`delivery`) +
-            FfiConverterOptionalTypeFileRecord.allocationSize(value.`file`)
+            FfiConverterOptionalTypeFileRecord.allocationSize(value.`file`) +
+            FfiConverterOptionalString.allocationSize(value.`myReaction`) +
+            FfiConverterOptionalString.allocationSize(value.`theirReaction`) +
+            FfiConverterOptionalString.allocationSize(value.`replyTo`) +
+            FfiConverterBoolean.allocationSize(value.`starred`)
     )
 
     override fun write(value: MessageRecord, buf: ByteBuffer) {
@@ -4130,6 +4475,10 @@ public object FfiConverterTypeMessageRecord: FfiConverterRustBuffer<MessageRecor
             FfiConverterLong.write(value.`sentAt`, buf)
             FfiConverterTypeDelivery.write(value.`delivery`, buf)
             FfiConverterOptionalTypeFileRecord.write(value.`file`, buf)
+            FfiConverterOptionalString.write(value.`myReaction`, buf)
+            FfiConverterOptionalString.write(value.`theirReaction`, buf)
+            FfiConverterOptionalString.write(value.`replyTo`, buf)
+            FfiConverterBoolean.write(value.`starred`, buf)
     }
 }
 
@@ -4181,6 +4530,49 @@ public object FfiConverterTypePeerRecord: FfiConverterRustBuffer<PeerRecord> {
             FfiConverterString.write(value.`name`, buf)
             FfiConverterDouble.write(value.`predictability`, buf)
             FfiConverterTypeReach.write(value.`reach`, buf)
+    }
+}
+
+
+
+data class ProfileRecord (
+    val `name`: kotlin.String
+    , 
+    val `about`: kotlin.String
+    , 
+    val `avatar`: kotlin.ByteArray?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeProfileRecord: FfiConverterRustBuffer<ProfileRecord> {
+    override fun read(buf: ByteBuffer): ProfileRecord {
+        return ProfileRecord(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ProfileRecord) = (
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`about`) +
+            FfiConverterOptionalByteArray.allocationSize(value.`avatar`)
+    )
+
+    override fun write(value: ProfileRecord, buf: ByteBuffer) {
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`about`, buf)
+            FfiConverterOptionalByteArray.write(value.`avatar`, buf)
     }
 }
 
@@ -4240,6 +4632,49 @@ public object FfiConverterTypeSharedCounts: FfiConverterRustBuffer<SharedCounts>
             FfiConverterUInt.write(value.`queuedIntel`, buf)
             FfiConverterUInt.write(value.`quarantinePending`, buf)
             FfiConverterUInt.write(value.`communityDocs`, buf)
+    }
+}
+
+
+
+data class StarredRecord (
+    val `chatId`: kotlin.String
+    , 
+    val `chatName`: kotlin.String
+    , 
+    val `message`: MessageRecord
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeStarredRecord: FfiConverterRustBuffer<StarredRecord> {
+    override fun read(buf: ByteBuffer): StarredRecord {
+        return StarredRecord(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeMessageRecord.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: StarredRecord) = (
+            FfiConverterString.allocationSize(value.`chatId`) +
+            FfiConverterString.allocationSize(value.`chatName`) +
+            FfiConverterTypeMessageRecord.allocationSize(value.`message`)
+    )
+
+    override fun write(value: StarredRecord, buf: ByteBuffer) {
+            FfiConverterString.write(value.`chatId`, buf)
+            FfiConverterString.write(value.`chatName`, buf)
+            FfiConverterTypeMessageRecord.write(value.`message`, buf)
     }
 }
 
@@ -4758,6 +5193,12 @@ sealed class CoreException(message: String): kotlin.Exception(message) {
         
         class InvalidMessage(message: String) : CoreException(message)
         
+        class InvalidAbout(message: String) : CoreException(message)
+        
+        class InvalidAvatar(message: String) : CoreException(message)
+        
+        class UnknownMessage(message: String) : CoreException(message)
+        
         class UnknownChat(message: String) : CoreException(message)
         
         class UnknownSender(message: String) : CoreException(message)
@@ -4810,23 +5251,26 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
             3 -> CoreException.InvalidContact(FfiConverterString.read(buf))
             4 -> CoreException.InvalidName(FfiConverterString.read(buf))
             5 -> CoreException.InvalidMessage(FfiConverterString.read(buf))
-            6 -> CoreException.UnknownChat(FfiConverterString.read(buf))
-            7 -> CoreException.UnknownSender(FfiConverterString.read(buf))
-            8 -> CoreException.InvalidEnvelope(FfiConverterString.read(buf))
-            9 -> CoreException.Protocol(FfiConverterString.read(buf))
-            10 -> CoreException.Stalled(FfiConverterString.read(buf))
-            11 -> CoreException.NoCallLink(FfiConverterString.read(buf))
-            12 -> CoreException.NotNearby(FfiConverterString.read(buf))
-            13 -> CoreException.NoTunnel(FfiConverterString.read(buf))
-            14 -> CoreException.NoDht(FfiConverterString.read(buf))
-            15 -> CoreException.InvalidFile(FfiConverterString.read(buf))
-            16 -> CoreException.NoRoomForFile(FfiConverterString.read(buf))
-            17 -> CoreException.InvalidSticker(FfiConverterString.read(buf))
-            18 -> CoreException.TooManyStickers(FfiConverterString.read(buf))
-            19 -> CoreException.UnknownFile(FfiConverterString.read(buf))
-            20 -> CoreException.Shard(FfiConverterString.read(buf))
-            21 -> CoreException.Storage(FfiConverterString.read(buf))
-            22 -> CoreException.Crypto(FfiConverterString.read(buf))
+            6 -> CoreException.InvalidAbout(FfiConverterString.read(buf))
+            7 -> CoreException.InvalidAvatar(FfiConverterString.read(buf))
+            8 -> CoreException.UnknownMessage(FfiConverterString.read(buf))
+            9 -> CoreException.UnknownChat(FfiConverterString.read(buf))
+            10 -> CoreException.UnknownSender(FfiConverterString.read(buf))
+            11 -> CoreException.InvalidEnvelope(FfiConverterString.read(buf))
+            12 -> CoreException.Protocol(FfiConverterString.read(buf))
+            13 -> CoreException.Stalled(FfiConverterString.read(buf))
+            14 -> CoreException.NoCallLink(FfiConverterString.read(buf))
+            15 -> CoreException.NotNearby(FfiConverterString.read(buf))
+            16 -> CoreException.NoTunnel(FfiConverterString.read(buf))
+            17 -> CoreException.NoDht(FfiConverterString.read(buf))
+            18 -> CoreException.InvalidFile(FfiConverterString.read(buf))
+            19 -> CoreException.NoRoomForFile(FfiConverterString.read(buf))
+            20 -> CoreException.InvalidSticker(FfiConverterString.read(buf))
+            21 -> CoreException.TooManyStickers(FfiConverterString.read(buf))
+            22 -> CoreException.UnknownFile(FfiConverterString.read(buf))
+            23 -> CoreException.Shard(FfiConverterString.read(buf))
+            24 -> CoreException.Storage(FfiConverterString.read(buf))
+            25 -> CoreException.Crypto(FfiConverterString.read(buf))
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
         
@@ -4858,72 +5302,84 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
                 buf.putInt(5)
                 Unit
             }
-            is CoreException.UnknownChat -> {
+            is CoreException.InvalidAbout -> {
                 buf.putInt(6)
                 Unit
             }
-            is CoreException.UnknownSender -> {
+            is CoreException.InvalidAvatar -> {
                 buf.putInt(7)
                 Unit
             }
-            is CoreException.InvalidEnvelope -> {
+            is CoreException.UnknownMessage -> {
                 buf.putInt(8)
                 Unit
             }
-            is CoreException.Protocol -> {
+            is CoreException.UnknownChat -> {
                 buf.putInt(9)
                 Unit
             }
-            is CoreException.Stalled -> {
+            is CoreException.UnknownSender -> {
                 buf.putInt(10)
                 Unit
             }
-            is CoreException.NoCallLink -> {
+            is CoreException.InvalidEnvelope -> {
                 buf.putInt(11)
                 Unit
             }
-            is CoreException.NotNearby -> {
+            is CoreException.Protocol -> {
                 buf.putInt(12)
                 Unit
             }
-            is CoreException.NoTunnel -> {
+            is CoreException.Stalled -> {
                 buf.putInt(13)
                 Unit
             }
-            is CoreException.NoDht -> {
+            is CoreException.NoCallLink -> {
                 buf.putInt(14)
                 Unit
             }
-            is CoreException.InvalidFile -> {
+            is CoreException.NotNearby -> {
                 buf.putInt(15)
                 Unit
             }
-            is CoreException.NoRoomForFile -> {
+            is CoreException.NoTunnel -> {
                 buf.putInt(16)
                 Unit
             }
-            is CoreException.InvalidSticker -> {
+            is CoreException.NoDht -> {
                 buf.putInt(17)
                 Unit
             }
-            is CoreException.TooManyStickers -> {
+            is CoreException.InvalidFile -> {
                 buf.putInt(18)
                 Unit
             }
-            is CoreException.UnknownFile -> {
+            is CoreException.NoRoomForFile -> {
                 buf.putInt(19)
                 Unit
             }
-            is CoreException.Shard -> {
+            is CoreException.InvalidSticker -> {
                 buf.putInt(20)
                 Unit
             }
-            is CoreException.Storage -> {
+            is CoreException.TooManyStickers -> {
                 buf.putInt(21)
                 Unit
             }
-            is CoreException.Crypto -> {
+            is CoreException.UnknownFile -> {
                 buf.putInt(22)
+                Unit
+            }
+            is CoreException.Shard -> {
+                buf.putInt(23)
+                Unit
+            }
+            is CoreException.Storage -> {
+                buf.putInt(24)
+                Unit
+            }
+            is CoreException.Crypto -> {
+                buf.putInt(25)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -5470,6 +5926,38 @@ public object FfiConverterOptionalTypeFileRecord: FfiConverterRustBuffer<FileRec
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeMessageRecord: FfiConverterRustBuffer<MessageRecord?> {
+    override fun read(buf: ByteBuffer): MessageRecord? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeMessageRecord.read(buf)
+    }
+
+    override fun allocationSize(value: MessageRecord?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeMessageRecord.allocationSize(value)
+        }
+    }
+
+    override fun write(value: MessageRecord?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeMessageRecord.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeStickerRecord: FfiConverterRustBuffer<StickerRecord?> {
     override fun read(buf: ByteBuffer): StickerRecord? {
         if (buf.get().toInt() == 0) {
@@ -5792,6 +6280,34 @@ public object FfiConverterSequenceTypePeerRecord: FfiConverterRustBuffer<List<Pe
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypePeerRecord.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeStarredRecord: FfiConverterRustBuffer<List<StarredRecord>> {
+    override fun read(buf: ByteBuffer): List<StarredRecord> {
+        val len = buf.getInt()
+        return List<StarredRecord>(len) {
+            FfiConverterTypeStarredRecord.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<StarredRecord>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeStarredRecord.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<StarredRecord>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeStarredRecord.write(it, buf)
         }
     }
 }

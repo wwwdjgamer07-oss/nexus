@@ -20,9 +20,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledIconToggleButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -52,19 +52,21 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import org.nexus.app.R
 import org.nexus.app.calls.Call
 import org.nexus.app.calls.CallPhase
 import org.nexus.app.calls.VideoFeed
 import org.nexus.app.calls.WebRtcMedia
+import org.nexus.app.core.Chat
 import org.nexus.app.ui.Avatar
+import org.nexus.app.ui.ChatAvatar
 import org.nexus.app.ui.Glyph
 import org.nexus.app.ui.theme.palette
 import org.webrtc.EglBase
 import org.webrtc.RendererCommon.ScalingType
 import org.webrtc.SurfaceViewRenderer
-import kotlin.math.roundToInt
 
 // Red and green mean the same in both themes. White on them stays readable.
 private val HangUp = Color(0xFFDC2626)
@@ -88,7 +90,8 @@ interface CallActions {
 val Call.showsVideo get() = remoteCamera && (phase == CallPhase.Connected || phase == CallPhase.Reconnecting)
 
 @Composable
-fun CallScreen(call: Call, media: () -> WebRtcMedia?, saving: Boolean, actions: CallActions) {
+/** [chat] is null if the caller was removed from the chats meanwhile. */
+fun CallScreen(call: Call, chat: Chat?, media: () -> WebRtcMedia?, saving: Boolean, actions: CallActions) {
     BackHandler { actions.leave() }
     val rtc = media()
     val fullVideo = call.showsVideo && rtc != null
@@ -106,7 +109,7 @@ fun CallScreen(call: Call, media: () -> WebRtcMedia?, saving: Boolean, actions: 
                 Alignment.CenterHorizontally,
             ) {
                 if (!fullVideo) {
-                    Avatar(call.name, Modifier.padding(36.dp).scale(2.5f))
+                    chat?.let { ChatAvatar(it, Modifier.padding(12.dp).size(120.dp)) } ?: Avatar(call.name, Modifier.padding(36.dp).scale(2.5f))
                 }
                 Text(
                     call.name,

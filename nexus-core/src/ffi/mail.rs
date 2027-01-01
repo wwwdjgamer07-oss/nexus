@@ -352,6 +352,7 @@ impl Core {
         private.atomic(|| {
             for &outbox_id in &arrived {
                 private.set_delivery_by_outbox(outbox_id, Delivery::Delivered)?;
+                private.end_signal(outbox_id)?;
             }
             Ok::<_, CoreError>(())
         })?;
@@ -594,6 +595,33 @@ mod tests {
         a.sync_mail(dht.clone(), now + 6).unwrap();
         assert_eq!(dht.requests(), 0);
         assert_eq!((texts(&a, now + 6).len(), texts(&b, now + 6).len()), (5, 5));
+    }
+
+    #[test]
+    fn reactions_and_replies_go_through_the_mailbox_after_texts() {
+        let (a, b, to_b, to_a) = friends("mail-signals");
+        let dht = Arc::new(FakeDht::default());
+        a.send_message(to_b.clone(), "first".into(), 1).unwrap();
+        let (la, lb) = link(&a, &b);
+        run(&la, &lb, 1);
+        drop((la, lb));
+        let now = 2 * MINUTE;
+        let first = b.chats(now).unwrap()[0].messages[0].id.clone();
+        b.react(first.clone(), "👍".into(), now).unwrap();
+        b.send_reply(to_a, "answer".into(), Some(first.clone()), now)
+            .unwrap();
+        let waiting = lock(&b.private)
+            .mail_outgoing(&a.identity.peer_id())
+            .unwrap();
+        let order: Vec<_> = waiting.iter().map(|(cursor, _)| cursor.signum()).collect();
+        assert_eq!(order, [1, -1, -1]);
+        b.sync_mail(dht.clone(), now).unwrap();
+        a.sync_mail(dht.clone(), now + 1).unwrap();
+        let got = a.chats(now + 1).unwrap().remove(0).messages;
+        assert_eq!(got[0].their_reaction.as_deref(), Some("👍"));
+        assert_eq!(got[1].reply_to, Some(first));
+        b.sync_mail(dht, now + 2).unwrap();
+        assert_eq!(lock(&b.private).queued_signals().unwrap(), 0);
     }
 
     #[test]

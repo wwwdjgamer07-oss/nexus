@@ -1,14 +1,18 @@
 package org.nexus.app.ui
 
+import android.graphics.BitmapFactory
 import android.text.format.DateUtils
+import android.util.LruCache
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,16 +33,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -57,10 +67,13 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.common.BitMatrix
 import com.google.zxing.qrcode.QRCodeWriter
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.nexus.app.R
+import org.nexus.app.core.Chat
 import org.nexus.app.core.Device
 import org.nexus.app.core.Route
 import org.nexus.app.core.ffi.DeviceTier
@@ -158,12 +171,40 @@ fun MeshOffNotice(state: MeshSwitch, onTurnOn: () -> Unit, modifier: Modifier = 
     ) { TextButton(onTurnOn) { Text("Try again") } }
 }
 
+/** Whole characters, also if the name starts with an emoji. */
+fun initials(name: String) = name.split(' ').filter { it.isNotEmpty() }.take(2).joinToString("") { String(Character.toChars(it.codePointAt(0))).uppercase() }
+
+/** A size in [modifier] wins. */
 @Composable
-fun Avatar(name: String, modifier: Modifier = Modifier) {
-    Box(modifier.size(48.dp).background(palette.incoming, CircleShape), Alignment.Center) {
-        val initials = name.split(' ').filter { it.isNotEmpty() }.take(2).joinToString("") { it.take(1).uppercase() }
-        Text(initials, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+fun Avatar(name: String, modifier: Modifier = Modifier, picture: ImageBitmap? = null) {
+    Box(modifier.size(48.dp).clip(CircleShape).background(palette.incoming), Alignment.Center) {
+        if (picture != null) Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Text(initials(name), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
     }
+}
+
+/** Pictures of friends, each loaded once. */
+class Avatars(private val load: suspend (peerId: String) -> ByteArray?) {
+    private val kept = LruCache<String, ImageBitmap>(64)
+
+    fun cached(avatarId: String): ImageBitmap? = kept[avatarId]
+
+    suspend fun get(peerId: String, avatarId: String) = cached(avatarId) ?: withContext(Dispatchers.IO) {
+        // Checked by the core when it arrived.
+        load(peerId)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap()
+    }?.also { kept.put(avatarId, it) }
+}
+
+val LocalAvatars = staticCompositionLocalOf { Avatars { null } }
+
+@Composable
+fun ChatAvatar(chat: Chat, modifier: Modifier = Modifier) {
+    val avatars = LocalAvatars.current
+    val (peerId, avatarId) = chat.peerId to chat.avatarId
+    val picture by produceState(avatarId?.let(avatars::cached), avatarId) {
+        value = if (peerId == null || avatarId == null) null else avatars.get(peerId, avatarId)
+    }
+    Avatar(chat.name, modifier, picture)
 }
 
 @Composable
