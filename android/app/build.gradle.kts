@@ -15,6 +15,11 @@ val signing = Properties().apply {
     rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use(::load)
 }
 
+/** Not in git either: holds the UPI ID for donations. Without it, the app offers no donations. */
+val local = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use(::load)
+}
+
 android {
     namespace = "org.nexus.app"
     compileSdk = 36
@@ -25,6 +30,7 @@ android {
         targetSdk = 36
         versionCode = 3
         versionName = "0.2.0"
+        buildConfigField("String", "UPI_ID", "\"${local.getProperty("donation.upiId", "")}\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {

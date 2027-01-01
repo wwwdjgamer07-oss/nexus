@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.nexus.app.donate.Contributor
 import org.nexus.app.donate.DonationConfig.PAYEE
@@ -22,9 +23,16 @@ import org.nexus.app.donate.upiReference
 import org.nexus.app.donate.upiUri
 
 class DonationTest {
+    /** Skipped where android/local.properties has no UPI ID. */
+    @Test
+    fun theRealTargetIsAccepted() {
+        assumeTrue(UPI_ID.isNotEmpty())
+        assertTrue(isOfficialTarget(UPI_ID, PAYEE, SPONSORS_URL))
+    }
+
     @Test
     fun aChangedTargetOrSignerIsRejected() {
-        assertTrue(isOfficialTarget(UPI_ID, PAYEE, SPONSORS_URL))
+        assertFalse(isOfficialTarget("", PAYEE, SPONSORS_URL))
         assertFalse(isOfficialTarget("x$UPI_ID", PAYEE, SPONSORS_URL))
         assertFalse(isOfficialTarget(UPI_ID, "NEXU5", SPONSORS_URL))
         assertFalse(isOfficialTarget(UPI_ID, PAYEE, "$SPONSORS_URL-2"))
