@@ -1,6 +1,6 @@
 # Roadmap
 
-Ways to reach people who have not installed Nexus. The gateway bridge and Phase 6C are not built yet.
+Ways to reach people who have not installed Nexus. The gateway bridge and Phase 6D are not built yet.
 
 ## Phase 6B, built: browser chat over a local hotspot
 One phone opens a Wi-Fi hotspot and the app serves a small HTTP page on it. Anyone who
@@ -18,7 +18,7 @@ and that the mobile operator can read it.
 A node that has internet and announces itself with a `GatewayBeacon` passes messages to a webhook or
 relay that its user has set up. Off by default. The user must see what leaves the mesh and where it goes.
 
-## Phase 6C, optional: mailbox over the BitTorrent DHT (BEP 44)
+## Phase 6D, optional: mailbox over the BitTorrent DHT (BEP 44)
 When both phones have internet but never at the same time, a sealed message could wait in the public
 BitTorrent Mainline DHT. No server of ours is needed. Off by default, as a switch in Settings.
 

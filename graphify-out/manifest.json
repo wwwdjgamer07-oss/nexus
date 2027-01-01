@@ -12,9 +12,9 @@
     "semantic_hash": ""
   },
   "nexus-core/src/db/mod.rs": {
-    "mtime": 1798774133.9599495,
-    "seen": 1798774717.2597299,
-    "ast_hash": "b26014971d82c80c1012d82771d9d32a",
+    "mtime": 1798775026.7854388,
+    "seen": 1798776705.2829177,
+    "ast_hash": "59d96eca3243a027565511d874fbdffe",
     "semantic_hash": ""
   },
   "nexus-core/src/device/mod.rs": {
@@ -84,9 +84,9 @@
     "semantic_hash": ""
   },
   "android/app/build.gradle.kts": {
-    "mtime": 1798744253.7702377,
-    "seen": 1798773148.4566524,
-    "ast_hash": "d6dd0a442acb26246da83ce805772116",
+    "mtime": 1798775198.2824478,
+    "seen": 1798776705.2782671,
+    "ast_hash": "aa13b57eb86a949afc5a6bf62f2e7f08",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/MainActivity.kt": {
@@ -108,21 +108,21 @@
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/core/ViewModels.kt": {
-    "mtime": 1798744253.763232,
-    "seen": 1798773148.4566524,
-    "ast_hash": "c6fdf9eaee90accab2aee460c82525da",
+    "mtime": 1798775198.2683914,
+    "seen": 1798776705.27941,
+    "ast_hash": "0126b8e77020f21ecb80a22f2d0d5c27",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/ui/Components.kt": {
-    "mtime": 1798744253.7712283,
-    "seen": 1798773148.4603825,
-    "ast_hash": "6e6007fcc1feeca436993845d5a37e67",
+    "mtime": 1798775198.2734337,
+    "seen": 1798776705.2819183,
+    "ast_hash": "32eebcc85a30b902569109ecc9ce02f8",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/ui/NexusApp.kt": {
-    "mtime": 1798744253.7672758,
-    "seen": 1798773148.4603825,
-    "ast_hash": "b7720b5e5788507f8705fbd1eb0b9b88",
+    "mtime": 1798775198.2694142,
+    "seen": 1798776705.2819183,
+    "ast_hash": "49846a1ec56e103bc53621a04a186ae3",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/ui/ai/CommunityAiScreen.kt": {
@@ -132,15 +132,15 @@
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/ui/chats/ChatsScreen.kt": {
-    "mtime": 1798744253.765231,
-    "seen": 1798773148.4603825,
-    "ast_hash": "73877c488810b9b39106f242e6eaf3ea",
+    "mtime": 1798775198.2714336,
+    "seen": 1798776705.2819183,
+    "ast_hash": "cd4f46a276fb7c93a0d8567130f17838",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/ui/chats/ConversationScreen.kt": {
-    "mtime": 1798773486.2087512,
-    "seen": 1798774717.2567286,
-    "ast_hash": "99e0883d7f3990c6e8f0413f30d6ba1e",
+    "mtime": 1798775198.2784295,
+    "seen": 1798776705.2819183,
+    "ast_hash": "058b9685970a4ab58c30291eaf78e25e",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/ui/mesh/MeshScreen.kt": {
@@ -162,9 +162,9 @@
     "semantic_hash": ""
   },
   "android/app/src/test/kotlin/org/nexus/app/CoreTest.kt": {
-    "mtime": 1798773500.1929605,
-    "seen": 1798774717.2577295,
-    "ast_hash": "fdf5c45b111adb9a546c90721764d189",
+    "mtime": 1798775198.2849884,
+    "seen": 1798776705.2829177,
+    "ast_hash": "ae1d82a99e6d064c6a88c005b2a153c8",
     "semantic_hash": ""
   },
   "android/build.gradle.kts": {
@@ -198,15 +198,15 @@
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/core/CoreRepository.kt": {
-    "mtime": 1798744253.7602327,
-    "seen": 1798773148.4566524,
-    "ast_hash": "70fa9e20839e35bd72e5f757cfc02d4c",
+    "mtime": 1798775198.2643394,
+    "seen": 1798776705.27941,
+    "ast_hash": "c069e36ca8bb6809b7b000ae405711d0",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/core/NexusCoreRepository.kt": {
-    "mtime": 1798773486.2087512,
-    "seen": 1798774717.252139,
-    "ast_hash": "57b44d76faa7ee5d63139c05f7983292",
+    "mtime": 1798775198.2668738,
+    "seen": 1798776705.27941,
+    "ast_hash": "8a6fb4224496d0c06145fe2552891126",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/core/StorageKey.kt": {
@@ -216,9 +216,9 @@
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/core/ffi/nexus_core.kt": {
-    "mtime": 1798774313.6023557,
-    "seen": 1798774717.252139,
-    "ast_hash": "b550b3abea8ea700b634109a4a493ba1",
+    "mtime": 1798775233.7470922,
+    "seen": 1798776705.27941,
+    "ast_hash": "d972556f6080410afb69eb2f5cd5fde8",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/ui/chats/AddContactDialog.kt": {
@@ -282,9 +282,9 @@
     "semantic_hash": ""
   },
   "nexus-core/src/ffi/link.rs": {
-    "mtime": 1798773486.7511163,
-    "seen": 1798774717.2597299,
-    "ast_hash": "55143b4720e390b191394e392759f5c7",
+    "mtime": 1798775026.7864375,
+    "seen": 1798776705.283922,
+    "ast_hash": "0b0bddda35429e4026bbbbddc05c5ec6",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/calls/CallEffects.kt": {
@@ -336,9 +336,9 @@
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/share/LocalSharing.kt": {
-    "mtime": 1798744253.4478917,
-    "seen": 1798773148.4603825,
-    "ast_hash": "06b8d4be5a811a199d77f59529f0d620",
+    "mtime": 1798775198.4217238,
+    "seen": 1798776705.2812316,
+    "ast_hash": "c787c13b6ae18a718425aba2cf6b849d",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/share/ShareServer.kt": {
@@ -348,9 +348,9 @@
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/ui/chats/Files.kt": {
-    "mtime": 1798773486.2146661,
-    "seen": 1798774717.2567286,
-    "ast_hash": "6f709ccd7b8beecf9597a110d68023b6",
+    "mtime": 1798775198.2754333,
+    "seen": 1798776705.2819183,
+    "ast_hash": "42e2707684083da8fed83922ba9a2b33",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/ui/share/ShareScreen.kt": {
@@ -360,21 +360,33 @@
     "semantic_hash": ""
   },
   "nexus-core/src/db/files.rs": {
-    "mtime": 1798773500.1929605,
-    "seen": 1798774717.2597299,
-    "ast_hash": "78c3cfff44581f9b720c6c862b88752e",
+    "mtime": 1798775026.7845793,
+    "seen": 1798776705.2829177,
+    "ast_hash": "93729d49df53c721720c4de42473a85f",
     "semantic_hash": ""
   },
   "nexus-core/src/ffi/files.rs": {
-    "mtime": 1798773486.1600509,
-    "seen": 1798774717.2597299,
-    "ast_hash": "cf8b1659bc69400c9c033dd523f6d3a1",
+    "mtime": 1798775026.7834346,
+    "seen": 1798776705.283922,
+    "ast_hash": "df48fd5f80ffd45f4678b660eb25af74",
     "semantic_hash": ""
   },
   "android/app/src/main/assets/guest.html": {
     "mtime": 1798744253.1899521,
     "seen": 1798773148.462121,
     "ast_hash": "43d37527151e4e08ec1fe51bd71a986f",
+    "semantic_hash": ""
+  },
+  "android/app/src/androidTest/kotlin/org/nexus/app/MediaTest.kt": {
+    "mtime": 1798775966.0443816,
+    "seen": 1798776705.2782671,
+    "ast_hash": "1705e6d7ba10ec4101367f1b2ca1ed2c",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/org/nexus/app/ui/chats/Voice.kt": {
+    "mtime": 1798775286.4406288,
+    "seen": 1798776705.2819183,
+    "ast_hash": "5551adf4f7f73b60908bbedb3aa2a399",
     "semantic_hash": ""
   }
 }

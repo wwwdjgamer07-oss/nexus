@@ -62,6 +62,8 @@ class ChatsViewModel(private val core: CoreRepository) : ViewModel() {
         core.sendFile(chatId, name, content)
     }
 
+    suspend fun sendVoice(chatId: String, durationMs: Int, content: ByteArray) = attempt { core.sendVoice(chatId, durationMs, content) }
+
     suspend fun openFile(messageId: String, open: suspend (ByteArray) -> Unit) = attempt { open(core.fileContent(messageId)) }
 
     suspend fun removeFile(messageId: String) = attempt { core.removeFile(messageId) }

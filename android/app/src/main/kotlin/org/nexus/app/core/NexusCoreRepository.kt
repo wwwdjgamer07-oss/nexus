@@ -104,6 +104,11 @@ class NexusCoreRepository(
         outgoing.update { it + 1 }
     }
 
+    override suspend fun sendVoice(chatId: String, durationMs: Int, content: ByteArray) {
+        change { it.sendVoice(chatId, durationMs.toUInt(), content, now()) }
+        outgoing.update { it + 1 }
+    }
+
     override suspend fun fileContent(messageId: String) = withContext(dispatcher) { opened().fileContent(messageId) }
 
     override suspend fun removeFile(messageId: String) = change { it.removeFile(messageId) }

@@ -142,4 +142,4 @@ private fun ChatRow(chat: Chat, modifier: Modifier, onClick: () -> Unit) {
     }
 }
 
-private fun Message.preview() = file?.name ?: text
+private fun Message.preview() = file?.run { voiceMs?.let { "Voice note, ${durationLabel(it.toInt())}" } ?: name } ?: text

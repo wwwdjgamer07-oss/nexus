@@ -1179,6 +1179,52 @@ mod tests {
     }
 
     #[test]
+    fn voice_notes_travel_while_both_phones_save_power() {
+        let (a, r, b) = (open(&dir("vo-a")), open(&dir("vo-r")), open(&dir("vo-b")));
+        let chat = befriend(&a, &b);
+        for core in [&a, &r, &b] {
+            core.set_profile(saving(true), 0).unwrap();
+        }
+        let (lr, lb) = connect(&r, &b, 244);
+        run(&lr, &lb, 0);
+        a.send_voice(chat.clone(), 12_300, bytes(40_000), 0)
+            .unwrap();
+        let id = only_message(&a, 0).id;
+        // Ours can be played before it has left.
+        assert!(a.file_content(id.clone()).unwrap() == bytes(40_000));
+        let (la, lr) = connect(&a, &r, 244);
+        run(&la, &lr, 0);
+        let (lr, lb) = connect(&r, &b, 244);
+        run(&lr, &lb, MINUTE);
+        let got = file(&b, 0);
+        assert_eq!((got.state, got.voice_ms), (FileState::Ready, Some(12_300)));
+        let (la, lb) = connect(&a, &b, 244);
+        run(&la, &lb, MINUTE);
+        assert_eq!(only_message(&a, MINUTE).delivery, Delivery::Delivered);
+        // Deleting ours later does not take the delivery back.
+        a.remove_file(id.clone()).unwrap();
+        assert_eq!(only_message(&a, MINUTE).delivery, Delivery::Delivered);
+        assert!(a.file_content(id).is_err());
+        assert!(a.send_voice(chat, 1, bytes(1024 * 1024 + 1), 0).is_err());
+    }
+
+    #[test]
+    fn announced_limit_really_fits() {
+        for (free_mb, mode) in [
+            (40, PowerMode::Balanced),
+            (40, PowerMode::Conservation),
+            (4_000, PowerMode::Balanced),
+        ] {
+            let (a, b) = (open(&dir("li-a")), open(&dir("li-b")));
+            let chat = befriend(&a, &b);
+            let p = crate::device::DeviceProfile::new(3_000, free_mb, 8, false, false, mode);
+            a.set_profile(p, 0).unwrap();
+            let max = super::super::files::max_file_bytes(p.limits()) as usize;
+            a.send_file(chat, "x".into(), bytes(max), 0).unwrap();
+        }
+    }
+
+    #[test]
     fn paused_files_do_not_block_messages() {
         let (a, b) = (open(&dir("pf-a")), open(&dir("pf-b")));
         let chat = befriend(&a, &b);

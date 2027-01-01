@@ -44,6 +44,7 @@ import org.nexus.app.core.MeshViewModel
 import org.nexus.app.ui.ai.CommunityAiScreen
 import org.nexus.app.ui.calls.CallActions
 import org.nexus.app.ui.calls.CallScreen
+import org.nexus.app.core.ffi.maxFileBytes
 import org.nexus.app.ui.chats.ChatsScreen
 import org.nexus.app.ui.chats.ConversationScreen
 import org.nexus.app.ui.mesh.MeshScreen
@@ -114,6 +115,8 @@ fun NexusApp(
                 onSend = { chatsVm.send(chat.id, it) },
                 saving = device?.paused == true,
                 onAttach = { chatsVm.sendFile(chat.id, it) },
+                maxFile = device?.limits?.let { maxFileBytes(it).toInt() } ?: 0,
+                onVoice = { chatsVm.sendVoice(chat.id, it.durationMs, it.content) },
                 onOpenFile = chatsVm::openFile,
                 onRemoveFile = chatsVm::removeFile,
                 onCall = { video -> chat.peerId?.let { callActions.start(it, video) } },

@@ -23,7 +23,9 @@ interface CoreRepository {
     suspend fun send(chatId: String, text: String)
     suspend fun sendFile(chatId: String, name: String, content: ByteArray)
 
-    /** A file that has arrived completely. */
+    suspend fun sendVoice(chatId: String, durationMs: Int, content: ByteArray)
+
+    /** A file that has arrived completely, or a voice note of ours. */
     suspend fun fileContent(messageId: String): ByteArray
 
     /** Deletes a received file, or stops sending one. */

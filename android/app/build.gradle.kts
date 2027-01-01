@@ -20,13 +20,25 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk { abiFilters += rustAbis }
     }
     buildTypes {
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+    }
+    splits.abi {
+        isEnable = true
+        reset()
+        include(*rustAbis.toTypedArray())
+        isUniversalApk = true // when the kind of phone is unknown
+    }
+    packaging.jniLibs {
+        // Compressed: a smaller download over the hotspot, for more space once installed.
+        useLegacyPackaging = true
+        // Libraries bring these too, but the Rust core is not built for them.
+        excludes += listOf("lib/x86/**", "lib/armeabi/**", "lib/mips/**", "lib/mips64/**")
     }
     buildFeatures { compose = true }
     testOptions.unitTests.isReturnDefaultValues = true // android.util.Log

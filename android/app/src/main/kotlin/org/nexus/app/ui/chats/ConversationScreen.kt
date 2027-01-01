@@ -1,5 +1,7 @@
 package org.nexus.app.ui.chats
 
+import android.Manifest
+import android.os.SystemClock
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,6 +42,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,12 +55,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.nexus.app.R
 import org.nexus.app.core.Chat
 import org.nexus.app.core.Message
@@ -65,7 +74,8 @@ import org.nexus.app.core.Route
 import org.nexus.app.core.ffi.Delivery
 import org.nexus.app.core.ffi.FileRecord
 import org.nexus.app.core.ffi.FileState
-import org.nexus.app.core.ffi.fileLimits
+import org.nexus.app.core.ffi.shardsNeeded
+import org.nexus.app.mesh.granted
 import org.nexus.app.ui.Composer
 import org.nexus.app.ui.Glyph
 import org.nexus.app.ui.Notice
@@ -83,6 +93,9 @@ fun ConversationScreen(
     onSend: suspend (String) -> String?,
     saving: Boolean,
     onCall: (video: Boolean) -> Unit,
+    /** In bytes, for a file. */
+    maxFile: Int,
+    onVoice: suspend (VoiceNote) -> String?,
     onAttach: suspend (read: () -> Pair<String, ByteArray>) -> String?,
     onOpenFile: suspend (messageId: String, open: suspend (ByteArray) -> Unit) -> String?,
     onRemoveFile: suspend (messageId: String) -> String?,
@@ -92,12 +105,67 @@ fun ConversationScreen(
     /** Title and details. */
     var error by remember { mutableStateOf<Pair<String, String>?>(null) }
     var attaching by remember { mutableStateOf(false) }
+    /** Waits for the user's decision. */
+    var large by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
+    suspend fun attach(file: Pair<String, ByteArray>) {
+        error = onAttach { file }?.let { "File not sent" to it }
+    }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
             attaching = true
-            error = onAttach { context.readFile(uri) }?.let { "File not sent" to it }
-            attaching = false
+            try {
+                val file = withContext(Dispatchers.IO) { context.readAttachment(uri, maxFile) }
+                if (file.second.size > SLOW_OVER_BLUETOOTH && !chat.onWifi) large = file else attach(file)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) { // whatever the other app throws
+                error = "File not sent" to (e.message ?: e.toString())
+            } finally {
+                attaching = false
+            }
         }
+    }
+    large?.let { file ->
+        AlertDialog(
+            onDismissRequest = { large = null },
+            title = { Text("Send ${Formatter.formatShortFileSize(context, file.second.size.toLong())} without Wi-Fi?") },
+            text = { Text("You have no Wi-Fi link to ${chat.name}. Over Bluetooth this can take very long. It is much faster once both phones are on the same Wi-Fi.") },
+            confirmButton = { TextButton({ large = null; scope.launch { attach(file) } }) { Text("Send anyway") } },
+            dismissButton = { TextButton({ large = null }) { Text("Wait for Wi-Fi") } },
+        )
+    }
+
+    val player = remember { VoicePlayer(context) }
+    val recorder = remember { VoiceRecorder(context) }
+    DisposableEffect(Unit) {
+        onDispose {
+            player.stop()
+            recorder.discard()
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        player.pause()
+        recorder.discard()
+    }
+    val askMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        error = if (granted) null else "No microphone" to "Allow the microphone for Nexus in the phone's settings."
+    }
+    fun endRecording(send: Boolean) {
+        if (recorder.startedAt == null) return // already ended by itself
+        if (!send) return recorder.discard()
+        val note = recorder.finish()
+        if (note == null) error = "Nothing recorded" to "Hold the microphone while you speak, then release to send."
+        else scope.launch { error = onVoice(note)?.let { "Voice note not sent" to it } }
+    }
+    fun startRecording(): Boolean {
+        if (!context.granted(Manifest.permission.RECORD_AUDIO)) {
+            askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+            return false
+        }
+        player.pause()
+        val started = recorder.start(onFull = { endRecording(true) })
+        error = if (started) null else "No microphone" to "Another app may be using it."
+        return started
     }
     var smsText by rememberSaveable { mutableStateOf<String?>(null) }
     smsText?.let { text ->
@@ -108,6 +176,7 @@ fun ConversationScreen(
     }
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     fun remove(id: String) {
+        if (player.current == id) player.stop()
         scope.launch {
             context.forgetOpened(id)
             error = onRemoveFile(id)?.let { "File not removed" to it }
@@ -116,7 +185,7 @@ fun ConversationScreen(
     deleting?.let { id ->
         AlertDialog(
             onDismissRequest = { deleting = null },
-            title = { Text("Delete this file?") },
+            title = { Text("Delete this ${if (chat.messages.any { it.id == id && it.file?.voiceMs != null }) "voice note" else "file"}?") },
             text = { Text("It is deleted from this phone only.") },
             confirmButton = { TextButton({ deleting = null; remove(id) }) { Text("Delete") } },
             dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } },
@@ -156,6 +225,7 @@ fun ConversationScreen(
             Surface {
                 Column(Modifier.navigationBarsPadding().imePadding()) {
                     error?.let { (title, text) -> Notice(title, text.replaceFirstChar(Char::uppercase), Modifier.padding(8.dp)) }
+                    recorder.startedAt?.let { RecordingRow(it) }
                     Composer(
                         hint = if (chat.route == Route.Queued) "Message, sends when in range" else "Message",
                         onSend = {
@@ -169,6 +239,9 @@ fun ConversationScreen(
                                     else Glyph(R.drawable.ic_attach, "Attach a file")
                                 }
                             }
+                        },
+                        whenEmpty = if (chat.peerId == null) null else {
+                            { MicButton(recorder.startedAt != null, ::startRecording, ::endRecording) }
                         },
                     )
                 }
@@ -185,13 +258,20 @@ fun ConversationScreen(
         ) {
             items(chat.messages.asReversed(), key = { it.id }) { message ->
                 Bubble(
-                    message, saving, isStuck(message, now), Modifier.animateItem(),
+                    message, saving, isStuck(message, now), player, Modifier.animateItem(),
                     onSms = { smsText = message.text },
                     onOpen = {
                         val name = message.file?.name.orEmpty()
                         scope.launch { error = onOpenFile(message.id) { context.openFile(message.id, name, it) }?.let { "File not opened" to it } }
                     },
-                    onRemove = { if (message.file?.state == FileState.READY) deleting = message.id else remove(message.id) },
+                    onPlay = {
+                        when {
+                            player.current != message.id -> scope.launch { error = onOpenFile(message.id) { player.play(message.id, it) }?.let { "Not played" to it } }
+                            player.playing -> player.pause()
+                            else -> player.resume()
+                        }
+                    },
+                    onRemove = { if (message.file?.isMoving(message) == false) deleting = message.id else remove(message.id) },
                 )
             }
             item(key = "encrypted") {
@@ -226,6 +306,9 @@ private fun CallButton(@DrawableRes icon: Int, label: String, blocked: String?, 
 
 private val STUCK_AFTER = 2.minutes
 
+/** Files above this many bytes need minutes without Wi-Fi. */
+private const val SLOW_OVER_BLUETOOTH = 2_000_000
+
 /** Not delivered in time, even if another phone carries it. Only for text: files do not fit an SMS. */
 fun isStuck(message: Message, now: Long) = message.mine && message.file == null && message.delivery != Delivery.DELIVERED &&
     (message.delivery == Delivery.FAILED || now - message.sentAt > STUCK_AFTER.inWholeMilliseconds)
@@ -244,9 +327,11 @@ private fun Bubble(
     message: Message,
     saving: Boolean,
     stuck: Boolean,
+    player: VoicePlayer,
     modifier: Modifier,
     onSms: () -> Unit,
     onOpen: () -> Unit,
+    onPlay: () -> Unit,
     onRemove: () -> Unit,
 ) {
     val content = if (message.mine) Color.White else MaterialTheme.colorScheme.onSurface
@@ -260,7 +345,10 @@ private fun Bubble(
                 .padding(12.dp, 8.dp),
             Arrangement.spacedBy(4.dp),
         ) {
-            message.file?.let { FileContent(it, message, saving, content, onOpen, onRemove) }
+            message.file?.let {
+                if (it.voiceMs != null) VoiceContent(it, message, player, content, onPlay, onRemove)
+                else FileContent(it, message, saving, content, onOpen, onRemove)
+            }
             if (message.text.isNotEmpty()) Text(message.text, color = content)
             Row(Modifier.align(Alignment.End), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
                 Text(timeLabel(message.sentAt), style = MaterialTheme.typography.labelSmall, color = content)
@@ -273,27 +361,85 @@ private fun Bubble(
 }
 
 /** Any [SHARDS_NEEDED] of the 6 shards rebuild a file. */
-private val SHARDS_NEEDED = fileLimits().shardsNeeded.toInt()
+private val SHARDS_NEEDED = shardsNeeded().toInt()
+
+private fun FileRecord.isMoving(message: Message) = when (state) {
+    FileState.SENDING -> message.delivery == Delivery.QUEUED || message.delivery == Delivery.SENT
+    FileState.RECEIVING, FileState.NO_ROOM -> true
+    else -> false
+}
+
+private fun FileRecord.status(message: Message, paused: Boolean) = when (state) {
+    FileState.READY -> null
+    FileState.REMOVED -> if (message.mine && message.delivery != Delivery.DELIVERED) "Cancelled" else "Deleted"
+    FileState.EXPIRED -> "Never arrived completely"
+    FileState.NO_ROOM -> "No room for it. Delete another file."
+    else -> when {
+        !isMoving(message) -> if (message.delivery == Delivery.DELIVERED) "Delivered" else "Not delivered"
+        paused -> "Paused while saving battery"
+        else -> "$percent%, ${shards.toInt().coerceAtMost(SHARDS_NEEDED)} of $SHARDS_NEEDED shards " + if (message.mine) "sent" else "received"
+    }
+}
+
+/** Shown while the microphone is open. */
+@Composable
+private fun RecordingRow(startedAt: Long) {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+    val seconds by produceState(0) {
+        while (true) {
+            value = (SystemClock.elapsedRealtime() - startedAt).toInt()
+            delay(200)
+        }
+    }
+    Text(
+        "Recording ${durationLabel(seconds)} · release to send, slide away to discard",
+        Modifier.padding(16.dp, 8.dp),
+        color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.labelLarge,
+    )
+}
+
+@Composable
+private fun VoiceContent(file: FileRecord, message: Message, player: VoicePlayer, content: Color, onPlay: () -> Unit, onRemove: () -> Unit) {
+    val length = file.voiceMs?.toInt() ?: 0
+    val current = player.current == message.id
+    val playing = current && player.playing
+    val playable = file.state == FileState.READY || file.state == FileState.SENDING // ours stays here
+    val position by produceState(0, current, playing) {
+        value = if (current) player.positionMs else 0
+        while (playing) {
+            delay(100)
+            value = player.positionMs
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onPlay, enabled = playable) {
+            Glyph(if (playing) R.drawable.ic_pause else R.drawable.ic_play, if (playing) "Pause" else "Play voice note", tint = content.copy(alpha = if (playable) 1f else 0.4f))
+        }
+        Column(Modifier.weight(1f, fill = false), Arrangement.spacedBy(4.dp)) {
+            LinearProgressIndicator(
+                { if (length > 0) (position / length.toFloat()).coerceIn(0f, 1f) else 0f },
+                color = content, trackColor = content.copy(alpha = 0.25f), drawStopIndicator = {},
+            )
+            val time = if (position > 0) "${durationLabel(position)} / ${durationLabel(length)}" else durationLabel(length)
+            // The tick says the rest.
+            val status = file.status(message, paused = false).takeIf { file.state != FileState.SENDING || message.delivery == Delivery.FAILED }
+            Text(listOfNotNull(time, status).joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = content)
+        }
+    }
+    if (playable || file.isMoving(message)) TextButton(onRemove, colors = ButtonDefaults.textButtonColors(contentColor = content)) {
+        Text(if (file.isMoving(message)) "Cancel" else "Delete")
+    }
+}
 
 @Composable
 private fun FileContent(file: FileRecord, message: Message, saving: Boolean, content: Color, onOpen: () -> Unit, onRemove: () -> Unit) {
-    val moving = when (file.state) {
-        FileState.SENDING -> message.delivery == Delivery.QUEUED || message.delivery == Delivery.SENT
-        FileState.RECEIVING, FileState.NO_ROOM -> true
-        else -> false
-    }
-    val done = file.shards.toInt().coerceAtMost(SHARDS_NEEDED)
-    val status = when (file.state) {
-        FileState.READY -> null
-        FileState.REMOVED -> if (message.mine) "Cancelled" else "Deleted"
-        FileState.EXPIRED -> "Never arrived completely"
-        FileState.NO_ROOM -> "No room for it. Delete another file."
-        else -> when {
-            !moving -> if (message.delivery == Delivery.DELIVERED) "Delivered" else "Not delivered"
-            saving -> "Paused while saving battery"
-            else -> "${file.percent}%, $done of $SHARDS_NEEDED shards " + if (message.mine) "sent" else "received"
-        }
-    }
+    val moving = file.isMoving(message)
+    val status = file.status(message, saving)
     val progress by animateFloatAsState(file.percent.toInt() / 100f, label = "shards")
     Row(Modifier.padding(vertical = 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Glyph(R.drawable.ic_file, null, Modifier.size(28.dp), content)

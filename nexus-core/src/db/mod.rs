@@ -912,11 +912,12 @@ impl SharedDb {
     }
 
     /// User Plane. Queues all parts of a file, or none. Returns their IDs, in order.
-    /// Files may fill half of the outbox at most, so that messages still fit.
+    /// At [`FILE_PRIORITY`] they may fill half of the outbox at most, so that messages still fit.
     pub fn enqueue_file(
         &self,
         dest_id: &PeerId,
         parts: &[Envelope],
+        priority: u8,
         now: i64,
         ttl_ms: u32,
     ) -> Result<Vec<i64>> {
@@ -926,7 +927,7 @@ impl SharedDb {
         self.prune_lkq(now)?;
         let used = self.own_file_bytes()?;
         let new: usize = parts.iter().map(|p| p.as_bytes().len() + 256).sum();
-        if used as u64 + new as u64 > cap_bytes {
+        if priority <= FILE_PRIORITY && used as u64 + new as u64 > cap_bytes {
             return Err(DbError::CapExceeded {
                 store: "lkq_outbox",
                 cap_bytes,
@@ -939,7 +940,7 @@ impl SharedDb {
                 &tx,
                 kind,
                 Some(dest_id),
-                FILE_PRIORITY,
+                priority,
                 payload,
                 now,
                 ttl_ms,

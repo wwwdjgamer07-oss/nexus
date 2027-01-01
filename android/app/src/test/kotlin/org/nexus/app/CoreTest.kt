@@ -56,6 +56,7 @@ import org.nexus.app.share.GuestRoom
 import org.nexus.app.share.ShareServer
 import org.nexus.app.share.wifiQr
 import org.nexus.app.ui.chats.isStuck
+import org.nexus.app.ui.chats.photoSize
 
 /** Runs the Kotlin repository against the real Rust core, built for this computer. */
 class CoreTest {
@@ -515,6 +516,27 @@ class CoreTest {
             // Well before the links look again by themselves, after 30 s.
             b.repo.chats.until { chats -> chats.single().messages.any { it.file?.state == FileState.READY } }
         }
+    }
+
+    @Test
+    fun voiceNoteArrivesWhileBothPhonesSavePower() = runBlocking {
+        val (a, b, _) = wifiFriends()
+        for (one in listOf(a, b)) one.readings.value = phone.copy(batteryPct = 12)
+        for (one in listOf(a, b)) one.repo.device.until { it!!.paused }
+        val sound = ByteArray(60_000) { (it * 3).toByte() }
+        a.repo.sendVoice(a.repo.chats.value.single().id, 20_000, sound)
+        val got = b.repo.chats.until { it.single().messages.singleOrNull()?.file?.state == FileState.READY }.single().messages.single()
+        assertEquals(20_000u, got.file!!.voiceMs)
+        assertTrue(sound.contentEquals(b.repo.fileContent(got.id)))
+        assertTrue(sound.contentEquals(a.repo.fileContent(a.repo.chats.value.single().messages.single().id)))
+    }
+
+    @Test
+    fun photosKeepTheirShape() {
+        assertEquals(1280 to 960, photoSize(4000, 3000))
+        assertEquals(720 to 1280, photoSize(2160, 3840))
+        assertEquals(800 to 600, photoSize(800, 600))
+        assertEquals(1280 to 1, photoSize(100_000, 10))
     }
 
     @Test

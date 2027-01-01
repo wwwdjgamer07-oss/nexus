@@ -2,13 +2,17 @@
 //! as sealed envelopes through the outbox, like messages. Any 4 shards rebuild the file.
 
 use super::*;
-use crate::db::{FILE_PART, FileInfo, FileState};
+use crate::db::{FILE_PART, FILE_PRIORITY, FileInfo, FileState};
 use crate::shard::{DATA_SHARDS, TOTAL_SHARDS, reconstruct, split};
 use crate::{crypto::Hash, crypto::sha256, db::ShardManifest};
 
 // shortcut: a file is held in memory a few times over, stream it before raising this
 const MAX_FILE: usize = 16 * 1024 * 1024;
 const MAX_FILE_NAME: usize = 120;
+/// Over 5 minutes of speech. Small enough to travel like a message, even while saving power.
+const MAX_VOICE: usize = 1024 * 1024;
+/// After messages, before everything else.
+const VOICE_PRIORITY: u8 = 90;
 /// In place of the sent time, which is never negative. It tells a part from a message.
 const PART_MARK: [u8; 8] = [0xff; 8];
 /// Message ID, mark, sent time, SHA-256 of the file, its size, shard, part, length of the name.
@@ -24,21 +28,26 @@ pub struct FileRecord {
     /// Progress in finer steps: a shard can be 4 MB.
     pub percent: u8,
     pub state: FileState,
-}
-
-/// Limits the app has to know.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
-pub struct FileLimits {
-    pub max_bytes: u32,
-    pub shards_needed: u8,
+    /// Length of a voice note; `None` for other files.
+    pub voice_ms: Option<u32>,
 }
 
 #[uniffi::export]
-pub fn file_limits() -> FileLimits {
-    FileLimits {
-        max_bytes: MAX_FILE as u32,
-        shards_needed: DATA_SHARDS as u8,
-    }
+pub fn shards_needed() -> u8 {
+    DATA_SHARDS as u8
+}
+
+/// The largest file that fits an empty outbox: half of it, minus parity and packaging.
+#[uniffi::export]
+pub fn max_file_bytes(device: DeviceLimits) -> u32 {
+    let shards = device.max_lkq_bytes / 2 * 98 / 100;
+    (shards * DATA_SHARDS as u64 / TOTAL_SHARDS as u64).min(MAX_FILE as u64) as u32
+}
+
+/// The name says that a file is a voice note, so older versions still show it as a file.
+fn voice_ms(name: &str, size: u64) -> Option<u32> {
+    let ms = name.strip_prefix("voice-")?.strip_suffix(".m4a")?;
+    ms.parse().ok().filter(|_| size <= MAX_VOICE as u64)
 }
 
 /// Safe to show and to use as a file name: no path, no control or text-direction characters.
@@ -149,18 +158,76 @@ impl Core {
         content: Vec<u8>,
         now: i64,
     ) -> Result<()> {
+        self.send(&chat_id, &name, &content, FILE_PRIORITY, now)
+    }
+
+    /// Like a file, but it does not wait while a phone saves power, and it stays playable here.
+    pub fn send_voice(
+        &self,
+        chat_id: String,
+        duration_ms: u32,
+        content: Vec<u8>,
+        now: i64,
+    ) -> Result<()> {
+        if content.len() > MAX_VOICE {
+            return Err(CoreError::InvalidFile);
+        }
+        let name = format!("voice-{duration_ms}.m4a");
+        self.send(&chat_id, &name, &content, VOICE_PRIORITY, now)
+    }
+
+    /// A complete file that somebody sent us, or a voice note of ours.
+    pub fn file_content(&self, message_id: String) -> Result<Vec<u8>> {
+        let id = from_hex(&message_id).ok_or(CoreError::UnknownFile)?;
+        lock(&self.private)
+            .file_content(&id)?
+            .ok_or(CoreError::UnknownFile)
+    }
+
+    /// Deletes a received file from this device, or stops sending one of ours.
+    pub fn remove_file(&self, message_id: String) -> Result<()> {
+        let id = from_hex(&message_id).ok_or(CoreError::UnknownFile)?;
+        let private = lock(&self.private);
+        let file = private.file(&id)?.ok_or(CoreError::UnknownFile)?;
+        let unfinished = private
+            .message(&id)?
+            .is_some_and(|m| matches!(m.delivery, Delivery::Queued | Delivery::Sent));
+        if file.state == FileState::Sending && unfinished {
+            let shared = lock(&self.shared);
+            for outbox_id in private.end_sending(&id, Delivery::Failed)? {
+                shared.ack_lkq(outbox_id)?;
+            }
+        }
+        Ok(private.remove_file(&id)?)
+    }
+}
+
+/// Not exported: only links and other parts of the bridge call these.
+impl Core {
+    fn send(
+        &self,
+        chat_id: &str,
+        name: &str,
+        content: &[u8],
+        priority: u8,
+        now: i64,
+    ) -> Result<()> {
         if content.is_empty() || content.len() > MAX_FILE {
             return Err(CoreError::InvalidFile);
         }
-        let object = split(&content)?;
+        let object = split(content)?;
         let file = FileInfo {
             hash: object.object_id,
-            name: clean_name(&name),
+            name: clean_name(name),
             size: content.len() as u64,
             state: FileState::Sending,
         };
         let private = lock(&self.private);
-        let (chat, peer) = recipient(&private, &chat_id)?;
+        let (chat, peer) = recipient(&private, chat_id)?;
+        let kept = (priority == VOICE_PRIORITY).then_some(content);
+        if kept.is_some() && !private.has_file_room(file.size)? {
+            return Err(CoreError::NoRoomForFile);
+        }
         let id = private.new_id()?;
         let mut envelopes = Vec::with_capacity(TOTAL_SHARDS * file.parts());
         for (shard, bytes) in (0u8..).zip(&object.shards) {
@@ -182,9 +249,9 @@ impl Core {
             }
         }
         // Saved before it is queued: after a crash in between, `flush` shows it as failed.
-        private.insert_file(&message(id, chat, None, now), &file, now)?;
+        private.insert_file(&message(id, chat, None, now), &file, kept, now)?;
         let shared = lock(&self.shared);
-        match shared.enqueue_file(&peer.id, &envelopes, now, MESSAGE_TTL_MS) {
+        match shared.enqueue_file(&peer.id, &envelopes, priority, now, MESSAGE_TTL_MS) {
             Ok(outbox_ids) => Ok(private.link_file(&id, &file, &outbox_ids)?),
             Err(e) => {
                 private.delete_message(&id)?;
@@ -196,31 +263,6 @@ impl Core {
         }
     }
 
-    /// A complete file that somebody sent us.
-    pub fn file_content(&self, message_id: String) -> Result<Vec<u8>> {
-        let id = from_hex(&message_id).ok_or(CoreError::UnknownFile)?;
-        lock(&self.private)
-            .file_content(&id)?
-            .ok_or(CoreError::UnknownFile)
-    }
-
-    /// Deletes a received file from this device, or stops sending one of ours.
-    pub fn remove_file(&self, message_id: String) -> Result<()> {
-        let id = from_hex(&message_id).ok_or(CoreError::UnknownFile)?;
-        let private = lock(&self.private);
-        let file = private.file(&id)?.ok_or(CoreError::UnknownFile)?;
-        if file.state == FileState::Sending {
-            let shared = lock(&self.shared);
-            for outbox_id in private.end_sending(&id, Delivery::Failed)? {
-                shared.ack_lkq(outbox_id)?;
-            }
-        }
-        Ok(private.remove_file(&id)?)
-    }
-}
-
-/// Not exported: only links and other parts of the bridge call these.
-impl Core {
     /// Stores one part, and the file once 4 shards are whole.
     pub(super) fn receive_part(
         &self,
@@ -245,7 +287,8 @@ impl Core {
                 private.expire_files(now)?;
                 let file = part.info(FileState::NoRoom);
                 let sent_at = part.sent_at.min(now);
-                private.insert_file(&message(part.id, chat, Some(sender), sent_at), &file, now)?;
+                let message = message(part.id, chat, Some(sender), sent_at);
+                private.insert_file(&message, &file, None, now)?;
                 file
             }
         };
@@ -294,6 +337,7 @@ impl Core {
         let shards = private.whole_shards(id, &file, handed)?.len() as u8;
         let percent = private.percent(id, &file, handed)?;
         Ok(Some(FileRecord {
+            voice_ms: voice_ms(&file.name, file.size),
             name: file.name,
             size: file.size,
             shards,

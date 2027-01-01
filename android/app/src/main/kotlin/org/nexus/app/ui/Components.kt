@@ -182,6 +182,8 @@ fun Composer(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     leading: (@Composable () -> Unit)? = null,
+    /** In place of the send button while there is no text. */
+    whenEmpty: (@Composable () -> Unit)? = null,
 ) {
     var text by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -212,7 +214,7 @@ fun Composer(
             keyboardActions = KeyboardActions(onSend = { submit() }),
             colors = plainFieldColors(),
         )
-        IconButton(
+        if (text.isBlank() && whenEmpty != null) whenEmpty() else IconButton(
             onClick = ::submit,
             modifier = Modifier.padding(bottom = 4.dp).size(48.dp),
             enabled = canSend,

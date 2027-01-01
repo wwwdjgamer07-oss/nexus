@@ -31,6 +31,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
+import java.util.zip.ZipFile
 import kotlin.time.Duration.Companion.seconds
 
 private const val PORT = 8080
@@ -73,7 +74,7 @@ class LocalSharing(private val context: Context) {
     /** Serves the page on every local network until cancelled. */
     suspend fun run() = withContext(Dispatchers.IO) {
         val html = context.assets.open("guest.html").use { it.readBytes().decodeToString() }
-        val page = html.replace("<!--APK-->", if (apk == null) "" else APK_LINK.format(room.code))
+        val page = html.replace("<!--APK-->", if (apk == null) "" else APK_LINK.format(room.code, processors(apk)))
         val server = ShareServer(room, page, apk)
         var wifi: InetAddress? = null
         val running = mutableMapOf<LocalAddress, Pair<Job, String>>()
@@ -120,9 +121,19 @@ class LocalSharing(private val context: Context) {
         return null
     }
 
+    /** Smaller APKs work on one kind of processor only. */
+    private fun processors(apk: File): String {
+        val kinds = ZipFile(apk).use { zip -> zip.entries().asSequence().map { it.name.split('/') }.filter { it[0] == "lib" }.map { it[1] }.toSet() }
+        return when (kinds.singleOrNull()) {
+            null -> ""
+            "arm64-v8a" -> ", with a 64-bit processor like most phones since 2017"
+            else -> ", with a ${kinds.single()} processor only"
+        }
+    }
+
     private companion object {
         const val APK_LINK = "<a class=\"apk\" href=\"/%s/nexus.apk\">Download Nexus APK</a>" +
-            "<p class=\"apk\">For Android 8 and newer. Your phone will ask before installing. Only install it if you trust the person sharing it.</p>"
+            "<p class=\"apk\">For Android 8 and newer%s. Your phone will ask before installing. Only install it if you trust the person sharing it.</p>"
     }
 }
 

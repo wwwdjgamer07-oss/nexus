@@ -53,19 +53,31 @@ fn part_row(id: &Id, shard: u8, part: u16) -> Vec<u8> {
 }
 
 impl PrivateDb {
-    /// Saves a message together with the file it announces.
-    pub fn insert_file(&self, m: &Message, file: &FileInfo, now: i64) -> Result<()> {
+    /// Saves a message together with the file it announces. `content` is for files of ours that
+    /// must stay readable here.
+    pub fn insert_file(
+        &self,
+        m: &Message,
+        file: &FileInfo,
+        content: Option<&[u8]>,
+        now: i64,
+    ) -> Result<()> {
+        let content = content
+            .map(|c| self.seal("files.content", &m.id, c))
+            .transpose()?;
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         self.insert_message(m)?;
         let meta = [&file.hash[..], file.name.as_bytes()].concat();
         tx.execute(
-            "INSERT INTO files (message_id, meta, size, started_at, state) VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO files (message_id, meta, size, started_at, state, content)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
                 m.id,
                 self.seal("files.meta", &m.id, &meta)?,
                 file.size as i64,
                 now,
-                file.state
+                file.state,
+                content
             ],
         )?;
         tx.commit()?;
@@ -205,7 +217,7 @@ impl PrivateDb {
     pub fn has_file_room(&self, size: u64) -> Result<bool> {
         let used: i64 = self.conn.query_row(
             "SELECT COALESCE(SUM(CASE state WHEN 'ready' THEN size WHEN 'receiving' THEN size * 3 / 2
-                 ELSE 0 END), 0) FROM files",
+                 ELSE IIF(content IS NULL, 0, size) END), 0) FROM files",
             [],
             |r| r.get(0),
         )?;
@@ -262,12 +274,12 @@ impl PrivateDb {
         Ok(())
     }
 
-    /// `None` unless the file is complete.
+    /// `None` unless the whole file is here.
     pub fn file_content(&self, id: &Id) -> Result<Option<Vec<u8>>> {
         let sealed: Option<Vec<u8>> = self
             .conn
             .query_row(
-                "SELECT content FROM files WHERE message_id = ?1 AND state = 'ready'",
+                "SELECT content FROM files WHERE message_id = ?1 AND content IS NOT NULL",
                 [id],
                 |r| r.get(0),
             )
