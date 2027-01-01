@@ -103,7 +103,9 @@ fn databases_are_isolated() {
             "messages",
             "private_embeddings",
             "routes",
-            "key_check"
+            "key_check",
+            "files",
+            "file_parts"
         ])
     );
     assert_eq!(

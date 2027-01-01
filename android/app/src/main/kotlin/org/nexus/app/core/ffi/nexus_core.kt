@@ -739,6 +739,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_nexus_core_checksum_func_power_mode(
     ): Int
+    external fun uniffi_nexus_core_checksum_func_file_limits(
+    ): Int
     external fun uniffi_nexus_core_checksum_method_core_add_contact(
     ): Int
     external fun uniffi_nexus_core_checksum_method_core_chats(
@@ -756,6 +758,12 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_nexus_core_checksum_method_core_set_profile(
     ): Int
     external fun uniffi_nexus_core_checksum_method_core_status(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_file_content(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_remove_file(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_send_file(
     ): Int
     external fun uniffi_nexus_core_checksum_method_link_next_packet(
     ): Int
@@ -816,6 +824,12 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_nexus_core_fn_method_core_status(`ptr`: Long,`now`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_nexus_core_fn_method_core_file_content(`ptr`: Long,`messageId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_nexus_core_fn_method_core_remove_file(`ptr`: Long,`messageId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_nexus_core_fn_method_core_send_file(`ptr`: Long,`chatId`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`content`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_nexus_core_fn_clone_link(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_nexus_core_fn_free_link(`handle`: Long,uniffi_out_err: Pointer, 
@@ -837,6 +851,8 @@ internal object UniffiLib {
     external fun uniffi_nexus_core_fn_func_device_profile(`ramMb`: Int,`freeStorageMb`: Long,`cpuCores`: Int,`hasWifiAware`: Byte,`hasStrongbox`: Byte,`powerMode`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_nexus_core_fn_func_power_mode(`batteryPct`: Byte,`throttled`: Byte,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_nexus_core_fn_func_file_limits(uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun ffi_nexus_core_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -966,6 +982,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_nexus_core_checksum_func_power_mode() and 0xFFFF) != 36814) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_nexus_core_checksum_func_file_limits() and 0xFFFF) != 64588) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_nexus_core_checksum_method_core_add_contact() and 0xFFFF) != 33745) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -991,6 +1010,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_core_status() and 0xFFFF) != 6994) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_file_content() and 0xFFFF) != 28821) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_remove_file() and 0xFFFF) != 1077) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_send_file() and 0xFFFF) != 63876) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_link_next_packet() and 0xFFFF) != 20430) {
@@ -1553,6 +1581,21 @@ public interface CoreInterface {
     
     fun `status`(`now`: kotlin.Long): StatusRecord
     
+    /**
+     * A complete file that somebody sent us.
+     */
+    fun `fileContent`(`messageId`: kotlin.String): kotlin.ByteArray
+    
+    /**
+     * Deletes a received file from this device, or stops sending one of ours.
+     */
+    fun `removeFile`(`messageId`: kotlin.String)
+    
+    /**
+     * Splits, seals and queues a file. If this fails, nothing was saved.
+     */
+    fun `sendFile`(`chatId`: kotlin.String, `name`: kotlin.String, `content`: kotlin.ByteArray, `now`: kotlin.Long)
+    
     companion object
 }
 
@@ -1825,6 +1868,61 @@ open class Core: Disposable, AutoCloseable, CoreInterface
     }
     )
     }
+    
+
+    
+    /**
+     * A complete file that somebody sent us.
+     */
+    @Throws(CoreException::class)override fun `fileContent`(`messageId`: kotlin.String): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_file_content(
+        it,
+        
+        FfiConverterString.lower(`messageId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Deletes a received file from this device, or stops sending one of ours.
+     */
+    @Throws(CoreException::class)override fun `removeFile`(`messageId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_remove_file(
+        it,
+        
+        FfiConverterString.lower(`messageId`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Splits, seals and queues a file. If this fails, nothing was saved.
+     */
+    @Throws(CoreException::class)override fun `sendFile`(`chatId`: kotlin.String, `name`: kotlin.String, `content`: kotlin.ByteArray, `now`: kotlin.Long)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_send_file(
+        it,
+        
+        FfiConverterString.lower(`chatId`),
+        FfiConverterString.lower(`name`),
+        FfiConverterByteArray.lower(`content`),
+        FfiConverterLong.lower(`now`),_status)
+}
+    }
+    
     
 
     
@@ -2449,6 +2547,106 @@ public object FfiConverterTypeDeviceProfile: FfiConverterRustBuffer<DeviceProfil
 
 
 
+/**
+ * Limits the app has to know.
+ */
+data class FileLimits (
+    val `maxBytes`: kotlin.UInt
+    , 
+    val `shardsNeeded`: kotlin.UByte
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFileLimits: FfiConverterRustBuffer<FileLimits> {
+    override fun read(buf: ByteBuffer): FileLimits {
+        return FileLimits(
+            FfiConverterUInt.read(buf),
+            FfiConverterUByte.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FileLimits) = (
+            FfiConverterUInt.allocationSize(value.`maxBytes`) +
+            FfiConverterUByte.allocationSize(value.`shardsNeeded`)
+    )
+
+    override fun write(value: FileLimits, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`maxBytes`, buf)
+            FfiConverterUByte.write(value.`shardsNeeded`, buf)
+    }
+}
+
+
+
+data class FileRecord (
+    val `name`: kotlin.String
+    , 
+    val `size`: kotlin.ULong
+    , 
+    /**
+     * Whole shards received, or handed on. `SHARDS_NEEDED` are enough.
+     */
+    val `shards`: kotlin.UByte
+    , 
+    /**
+     * Progress in finer steps: a shard can be 4 MB.
+     */
+    val `percent`: kotlin.UByte
+    , 
+    val `state`: FileState
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFileRecord: FfiConverterRustBuffer<FileRecord> {
+    override fun read(buf: ByteBuffer): FileRecord {
+        return FileRecord(
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterUByte.read(buf),
+            FfiConverterUByte.read(buf),
+            FfiConverterTypeFileState.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FileRecord) = (
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterULong.allocationSize(value.`size`) +
+            FfiConverterUByte.allocationSize(value.`shards`) +
+            FfiConverterUByte.allocationSize(value.`percent`) +
+            FfiConverterTypeFileState.allocationSize(value.`state`)
+    )
+
+    override fun write(value: FileRecord, buf: ByteBuffer) {
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterULong.write(value.`size`, buf)
+            FfiConverterUByte.write(value.`shards`, buf)
+            FfiConverterUByte.write(value.`percent`, buf)
+            FfiConverterTypeFileState.write(value.`state`, buf)
+    }
+}
+
+
+
 data class GatewayRecord (
     val `id`: kotlin.String
     , 
@@ -2567,6 +2765,11 @@ data class MessageRecord (
     val `sentAt`: kotlin.Long
     , 
     val `delivery`: Delivery
+    , 
+    /**
+     * Set for a file; the text is empty then.
+     */
+    val `file`: FileRecord?
     
 ){
     
@@ -2588,6 +2791,7 @@ public object FfiConverterTypeMessageRecord: FfiConverterRustBuffer<MessageRecor
             FfiConverterString.read(buf),
             FfiConverterLong.read(buf),
             FfiConverterTypeDelivery.read(buf),
+            FfiConverterOptionalTypeFileRecord.read(buf),
         )
     }
 
@@ -2596,7 +2800,8 @@ public object FfiConverterTypeMessageRecord: FfiConverterRustBuffer<MessageRecor
             FfiConverterBoolean.allocationSize(value.`mine`) +
             FfiConverterString.allocationSize(value.`text`) +
             FfiConverterLong.allocationSize(value.`sentAt`) +
-            FfiConverterTypeDelivery.allocationSize(value.`delivery`)
+            FfiConverterTypeDelivery.allocationSize(value.`delivery`) +
+            FfiConverterOptionalTypeFileRecord.allocationSize(value.`file`)
     )
 
     override fun write(value: MessageRecord, buf: ByteBuffer) {
@@ -2605,6 +2810,7 @@ public object FfiConverterTypeMessageRecord: FfiConverterRustBuffer<MessageRecor
             FfiConverterString.write(value.`text`, buf)
             FfiConverterLong.write(value.`sentAt`, buf)
             FfiConverterTypeDelivery.write(value.`delivery`, buf)
+            FfiConverterOptionalTypeFileRecord.write(value.`file`, buf)
     }
 }
 
@@ -2662,10 +2868,13 @@ public object FfiConverterTypePeerRecord: FfiConverterRustBuffer<PeerRecord> {
 
 
 data class SharedCounts (
+    /**
+     * Without parts of files.
+     */
     val `queuedMessages`: kotlin.UInt
     , 
     /**
-     * Messages carried for other people.
+     * Messages carried for other people, without parts of files.
      */
     val `relaying`: kotlin.UInt
     , 
@@ -2978,6 +3187,14 @@ sealed class CoreException(message: String): kotlin.Exception(message) {
         
         class NoCallLink(message: String) : CoreException(message)
         
+        class InvalidFile(message: String) : CoreException(message)
+        
+        class NoRoomForFile(message: String) : CoreException(message)
+        
+        class UnknownFile(message: String) : CoreException(message)
+        
+        class Shard(message: String) : CoreException(message)
+        
         class Storage(message: String) : CoreException(message)
         
         class Crypto(message: String) : CoreException(message)
@@ -3006,8 +3223,12 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
             9 -> CoreException.Protocol(FfiConverterString.read(buf))
             10 -> CoreException.Stalled(FfiConverterString.read(buf))
             11 -> CoreException.NoCallLink(FfiConverterString.read(buf))
-            12 -> CoreException.Storage(FfiConverterString.read(buf))
-            13 -> CoreException.Crypto(FfiConverterString.read(buf))
+            12 -> CoreException.InvalidFile(FfiConverterString.read(buf))
+            13 -> CoreException.NoRoomForFile(FfiConverterString.read(buf))
+            14 -> CoreException.UnknownFile(FfiConverterString.read(buf))
+            15 -> CoreException.Shard(FfiConverterString.read(buf))
+            16 -> CoreException.Storage(FfiConverterString.read(buf))
+            17 -> CoreException.Crypto(FfiConverterString.read(buf))
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
         
@@ -3063,12 +3284,28 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
                 buf.putInt(11)
                 Unit
             }
-            is CoreException.Storage -> {
+            is CoreException.InvalidFile -> {
                 buf.putInt(12)
                 Unit
             }
-            is CoreException.Crypto -> {
+            is CoreException.NoRoomForFile -> {
                 buf.putInt(13)
+                Unit
+            }
+            is CoreException.UnknownFile -> {
+                buf.putInt(14)
+                Unit
+            }
+            is CoreException.Shard -> {
+                buf.putInt(15)
+                Unit
+            }
+            is CoreException.Storage -> {
+                buf.putInt(16)
+                Unit
+            }
+            is CoreException.Crypto -> {
+                buf.putInt(17)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -3147,6 +3384,53 @@ public object FfiConverterTypeDeviceTier: FfiConverterRustBuffer<DeviceTier> {
     override fun allocationSize(value: DeviceTier) = 4UL
 
     override fun write(value: DeviceTier, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class FileState {
+    
+    SENDING,
+    /**
+     * Waits until this device has room for it.
+     */
+    NO_ROOM,
+    RECEIVING,
+    READY,
+    /**
+     * Deleted or cancelled on this device.
+     */
+    REMOVED,
+    /**
+     * Never completed.
+     */
+    EXPIRED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFileState: FfiConverterRustBuffer<FileState> {
+    override fun read(buf: ByteBuffer) = try {
+        FileState.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FileState) = 4UL
+
+    override fun write(value: FileState, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -3332,6 +3616,38 @@ public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteA
         } else {
             buf.put(1)
             FfiConverterByteArray.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeFileRecord: FfiConverterRustBuffer<FileRecord?> {
+    override fun read(buf: ByteBuffer): FileRecord? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeFileRecord.read(buf)
+    }
+
+    override fun allocationSize(value: FileRecord?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeFileRecord.allocationSize(value)
+        }
+    }
+
+    override fun write(value: FileRecord?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeFileRecord.write(value, buf)
         }
     }
 }
@@ -3541,6 +3857,16 @@ public object FfiConverterSequenceTypePeerRecord: FfiConverterRustBuffer<List<Pe
         
         FfiConverterUByte.lower(`batteryPct`),
         FfiConverterBoolean.lower(`throttled`),_status)
+}
+    )
+    }
+    
+ fun `fileLimits`(): FileLimits {
+            return FfiConverterTypeFileLimits.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_nexus_core_fn_func_file_limits(
+    
+        _status)
 }
     )
     }

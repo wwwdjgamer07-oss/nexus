@@ -48,6 +48,7 @@ import org.nexus.app.ui.chats.ChatsScreen
 import org.nexus.app.ui.chats.ConversationScreen
 import org.nexus.app.ui.mesh.MeshScreen
 import org.nexus.app.ui.settings.SettingsScreen
+import org.nexus.app.ui.share.ShareScreen
 import org.nexus.app.ui.theme.NexusTheme
 
 private enum class Tab(val label: String, @DrawableRes val icon: Int) {
@@ -83,11 +84,17 @@ fun NexusApp(
     var tab by rememberSaveable { mutableStateOf(Tab.Chats) }
     var openChat by rememberSaveable { mutableStateOf<String?>(null) }
 
-    BackHandler(openChat != null || tab != Tab.Chats) {
-        if (openChat != null) openChat = null else tab = Tab.Chats
+    var sharing by rememberSaveable { mutableStateOf(false) }
+
+    BackHandler(sharing || openChat != null || tab != Tab.Chats) {
+        when {
+            sharing -> sharing = false
+            openChat != null -> openChat = null
+            else -> tab = Tab.Chats
+        }
     }
 
-    AnimatedContent(
+    if (sharing) ShareScreen(device?.paused == true) { sharing = false } else AnimatedContent(
         openChat,
         // Still there under the call screen, but not for screen readers.
         if (call != null) Modifier.clearAndSetSemantics {} else Modifier,
@@ -106,10 +113,13 @@ fun NexusApp(
                 onBack = { openChat = null },
                 onSend = { chatsVm.send(chat.id, it) },
                 saving = device?.paused == true,
+                onAttach = { chatsVm.sendFile(chat.id, it) },
+                onOpenFile = chatsVm::openFile,
+                onRemoveFile = chatsVm::removeFile,
                 onCall = { video -> chat.peerId?.let { callActions.start(it, video) } },
             )
         } else {
-            device?.let { Tabs(core, mesh, onMesh, tab, { tab = it }, chats.count { c -> c.unread > 0 }, it, deviceVm, chatsVm, theme, onTheme) { c -> openChat = c } }
+            device?.let { Tabs(core, mesh, onMesh, tab, { tab = it }, chats.count { c -> c.unread > 0 }, it, deviceVm, chatsVm, theme, onTheme, { sharing = true }) { c -> openChat = c } }
         }
     }
     if (call != null) CallScreen(call, media, device?.paused == true, callActions)
@@ -128,6 +138,7 @@ private fun Tabs(
     chatsVm: ChatsViewModel,
     theme: NexusTheme,
     onTheme: (NexusTheme) -> Unit,
+    onShare: () -> Unit,
     onOpenChat: (String) -> Unit,
 ) {
     Scaffold(
@@ -153,10 +164,10 @@ private fun Tabs(
     ) { inner ->
         Box(Modifier.padding(inner).consumeWindowInsets(inner).imePadding()) {
             when (tab) {
-                Tab.Chats -> ChatsScreen(chatsVm, device, mesh, onMesh, onOpenChat)
+                Tab.Chats -> ChatsScreen(chatsVm, device, mesh, onMesh, onShare, onOpenChat)
                 Tab.Mesh -> MeshScreen(viewModel { MeshViewModel(core) }, device, mesh, onMesh)
                 Tab.Ai -> CommunityAiScreen(viewModel { CommunityAiViewModel(core) }, device)
-                Tab.Settings -> SettingsScreen(deviceVm, device, theme, onTheme)
+                Tab.Settings -> SettingsScreen(deviceVm, device, theme, onTheme, onShare)
             }
         }
     }

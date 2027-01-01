@@ -78,6 +78,7 @@ class NexusCoreRepository(
             } else if (limits != applied) {
                 open.setProfile(profile, now())
                 applied = limits
+                outgoing.update { it + 1 } // paused files may go on
             }
             opened().setBattery(r.batteryPct.toUByte())
             _startupError.value = null
@@ -97,6 +98,15 @@ class NexusCoreRepository(
         change { it.sendMessage(chatId, text, now()) }
         outgoing.update { it + 1 }
     }
+
+    override suspend fun sendFile(chatId: String, name: String, content: ByteArray) {
+        change { it.sendFile(chatId, name, content, now()) }
+        outgoing.update { it + 1 }
+    }
+
+    override suspend fun fileContent(messageId: String) = withContext(dispatcher) { opened().fileContent(messageId) }
+
+    override suspend fun removeFile(messageId: String) = change { it.removeFile(messageId) }
 
     /** Waits until storage is open. The caller closes the link. */
     suspend fun openLink(initiator: Boolean, maxPacket: Int, directWifi: Boolean): Link {
@@ -157,7 +167,7 @@ class NexusCoreRepository(
 
 private fun ChatRecord.toChat(route: Route, link: Neighbour?) = Chat(
     id, name, route, unread.toInt(),
-    messages.map { Message(it.id, it.mine, it.text, it.sentAt, it.delivery) },
+    messages.map { Message(it.id, it.mine, it.text, it.sentAt, it.delivery, it.file) },
     peerId, link?.radios.orEmpty().any { it != Radio.Ble },
 )
 

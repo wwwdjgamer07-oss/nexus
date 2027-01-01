@@ -21,6 +21,13 @@ interface CoreRepository {
 
     suspend fun markRead(chatId: String)
     suspend fun send(chatId: String, text: String)
+    suspend fun sendFile(chatId: String, name: String, content: ByteArray)
+
+    /** A file that has arrived completely. */
+    suspend fun fileContent(messageId: String): ByteArray
+
+    /** Deletes a received file, or stops sending one. */
+    suspend fun removeFile(messageId: String)
 
     /** Public text to give to a friend. */
     suspend fun contactCode(): String

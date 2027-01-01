@@ -12,20 +12,27 @@ pub use crate::crypto::{Hash, PeerId, Signature};
 use crate::device::{DeviceProfile, DeviceTier, PowerMode};
 
 mod signed;
+pub use files::{FILE_PART, FileInfo, FileState};
 pub use signed::{CommunityDoc, GatewayBeacon};
 
 const PRIVATE_MIGRATIONS: &[&str] = &[
     include_str!("migrations/private_001.sql"),
     include_str!("migrations/private_002.sql"),
     include_str!("migrations/private_003.sql"),
+    include_str!("migrations/private_004.sql"),
 ];
 const SHARED_MIGRATIONS: &[&str] = &[
     include_str!("migrations/shared_001.sql"),
     include_str!("migrations/shared_002.sql"),
     include_str!("migrations/shared_003.sql"),
+    include_str!("migrations/shared_004.sql"),
 ];
 
 pub type Id = [u8; 16];
+
+/// User messages at or below this priority are parts of files. They yield to messages
+/// and pause in Conservation mode.
+pub const FILE_PRIORITY: u8 = 20;
 
 /// A gateway must renew its beacon at least this often.
 const MAX_BEACON_LIFETIME_MS: i64 = 24 * 60 * 60 * 1_000;
@@ -97,6 +104,9 @@ macro_rules! text_enum {
         }
     };
 }
+
+// Below the macro it uses.
+mod files;
 
 text_enum!(DeviceTier { Low => "Low", Mid => "Mid", High => "High" });
 text_enum!(PowerMode {
@@ -668,8 +678,9 @@ pub struct SharedDb {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct SharedCounts {
+    /// Without parts of files.
     pub queued_messages: u32,
-    /// Messages carried for other people.
+    /// Messages carried for other people, without parts of files.
     pub relaying: u32,
     pub queued_intel: u32,
     pub quarantine_pending: u32,
@@ -697,6 +708,8 @@ pub struct Candidate {
     pub id: i64,
     pub dest_id: PeerId,
     pub payload_bytes: u64,
+    /// Part of a file.
+    pub is_file: bool,
     /// False while the item waits for its next retry.
     pub due: bool,
 }
@@ -884,8 +897,62 @@ impl SharedDb {
         self.profile.limits().max_lkq_bytes / 2
     }
 
-    /// User Plane. Takes a message for somebody else. When the pool is full the oldest ones make
-    /// room, so a flood cannot block relaying for good. Known items are not stored twice.
+    /// Files wait while the device saves power; messages do not.
+    pub fn files_paused(&self) -> bool {
+        self.profile.power_mode == PowerMode::Conservation
+    }
+
+    fn own_file_bytes(&self) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT COALESCE(SUM(size_bytes), 0) FROM lkq_outbox INDEXED BY lkq_outbox_order
+             WHERE kind = 'user_message' AND relayed = 0 AND priority <= ?1",
+            [FILE_PRIORITY],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// User Plane. Queues all parts of a file, or none. Returns their IDs, in order.
+    /// Files may fill half of the outbox at most, so that messages still fit.
+    pub fn enqueue_file(
+        &self,
+        dest_id: &PeerId,
+        parts: &[Envelope],
+        now: i64,
+        ttl_ms: u32,
+    ) -> Result<Vec<i64>> {
+        let kind = LkqKind::UserMessage;
+        let cap_bytes = self.profile.limits().max_lkq_bytes / 2;
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        self.prune_lkq(now)?;
+        let used = self.own_file_bytes()?;
+        let new: usize = parts.iter().map(|p| p.as_bytes().len() + 256).sum();
+        if used as u64 + new as u64 > cap_bytes {
+            return Err(DbError::CapExceeded {
+                store: "lkq_outbox",
+                cap_bytes,
+            });
+        }
+        let mut ids = Vec::with_capacity(parts.len());
+        for part in parts {
+            let payload = part.as_bytes();
+            ids.push(self.insert_item(
+                &tx,
+                kind,
+                Some(dest_id),
+                FILE_PRIORITY,
+                payload,
+                now,
+                ttl_ms,
+                false,
+            )?);
+        }
+        tx.commit()?;
+        Ok(ids)
+    }
+
+    /// User Plane. Takes a message for somebody else. When the pool is full, items of the same or
+    /// lower priority make room, oldest first, so a flood cannot block relaying for good and files
+    /// never push out messages. Known items are not stored twice.
     pub fn enqueue_relayed(
         &self,
         dest_id: &PeerId,
@@ -896,7 +963,8 @@ impl SharedDb {
     ) -> Result<()> {
         let payload = envelope.as_bytes();
         let known: bool = self.conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM lkq_outbox WHERE dest_id = ?1 AND payload = ?2)",
+            "SELECT EXISTS (SELECT 1 FROM lkq_outbox
+                 WHERE dest_id = ?1 AND substr(payload, 1, 32) = substr(?2, 1, 32) AND payload = ?2)",
             params![dest_id, payload],
             |r| r.get(0),
         )?;
@@ -904,7 +972,8 @@ impl SharedDb {
             return Ok(());
         }
         let used: i64 = self.conn.query_row(
-            "SELECT COALESCE(SUM(size_bytes), 0) FROM lkq_outbox WHERE relayed = 1",
+            "SELECT COALESCE(SUM(size_bytes), 0) FROM lkq_outbox INDEXED BY lkq_outbox_relayed
+             WHERE relayed = 1",
             [],
             |r| r.get(0),
         )?;
@@ -914,9 +983,10 @@ impl SharedDb {
                 .conn
                 .query_row(
                     "DELETE FROM lkq_outbox WHERE id =
-                         (SELECT id FROM lkq_outbox WHERE relayed = 1 ORDER BY id LIMIT 1)
+                         (SELECT id FROM lkq_outbox WHERE relayed = 1 AND priority <= ?1
+                          ORDER BY priority, id LIMIT 1)
                      RETURNING size_bytes",
-                    [],
+                    [priority],
                     |r| r.get(0),
                 )
                 .optional()?;
@@ -940,8 +1010,10 @@ impl SharedDb {
         Ok(self
             .conn
             .prepare(
-                "SELECT id, dest_id, length(payload), next_attempt_at <= ?2 FROM lkq_outbox
-                 WHERE kind = 'user_message' AND expires_at > ?2 AND length(payload) <= ?3
+                // The index holds every column used here, so no payload is read.
+                "SELECT id, dest_id, size_bytes - 256, next_attempt_at <= ?2, priority
+                 FROM lkq_outbox INDEXED BY lkq_outbox_order
+                 WHERE kind = 'user_message' AND expires_at > ?2 AND size_bytes - 256 <= ?3
                      AND (next_attempt_at <= ?2 OR dest_id = ?1)
                  ORDER BY dest_id = ?1 DESC, priority DESC, id",
             )?
@@ -951,6 +1023,7 @@ impl SharedDb {
                     dest_id: r.get(1)?,
                     payload_bytes: r.get::<_, i64>(2)? as u64,
                     due: r.get(3)?,
+                    is_file: r.get::<_, u8>(4)? <= FILE_PRIORITY,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?)
@@ -998,10 +1071,31 @@ impl SharedDb {
         ttl_ms: u32,
         relayed: bool,
     ) -> Result<i64> {
-        let cap_bytes = self.profile.limits().max_lkq_bytes;
         // Any early return rolls back, so a message that cannot fit evicts nothing.
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         self.prune_lkq(now)?;
+        let id = self.insert_item(&tx, kind, dest_id, priority, payload, now, ttl_ms, relayed)?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn insert_item(
+        &self,
+        tx: &Transaction,
+        kind: LkqKind,
+        dest_id: Option<&PeerId>,
+        priority: u8,
+        payload: &[u8],
+        now: i64,
+        ttl_ms: u32,
+        relayed: bool,
+    ) -> Result<i64> {
+        let mut cap_bytes = self.profile.limits().max_lkq_bytes;
+        if kind == LkqKind::UserMessage && priority > FILE_PRIORITY && self.files_paused() {
+            // Files queued before the cap was halved cannot leave now. Messages must still fit.
+            cap_bytes += self.own_file_bytes()? as u64;
+        }
         let insert = || {
             tx.execute(
                 "INSERT INTO lkq_outbox
@@ -1013,15 +1107,15 @@ impl SharedDb {
         };
         let mut inserted = insert()?;
         if inserted == 0 && kind == LkqKind::UserMessage {
-            let used = usage(&tx, "lkq_outbox")?;
+            let used = usage(tx, "lkq_outbox")?;
             let mut to_free = used + payload.len() as i64 + 256 - cap_bytes as i64;
             let mut victims = Vec::new();
             let mut lowest = tx.prepare(
                 "SELECT id, size_bytes FROM lkq_outbox
-                 WHERE kind <> 'user_message' OR relayed = 1
+                 WHERE kind <> 'user_message' OR (relayed = 1 AND priority <= ?1)
                  ORDER BY relayed, priority, id DESC",
             )?;
-            let mut rows = lowest.query([])?;
+            let mut rows = lowest.query([priority])?;
             while to_free > 0
                 && let Some(row) = rows.next()?
             {
@@ -1043,9 +1137,7 @@ impl SharedDb {
                 cap_bytes,
             });
         }
-        let id = tx.last_insert_rowid();
-        tx.commit()?;
-        Ok(id)
+        Ok(tx.last_insert_rowid())
     }
 
     /// False once the item was acknowledged or has expired.
@@ -1060,12 +1152,15 @@ impl SharedDb {
     pub fn counts(&self, now: i64) -> Result<SharedCounts> {
         Ok(self.conn.query_row(
             "SELECT
-                 (SELECT COUNT(*) FROM lkq_outbox WHERE kind = 'user_message' AND relayed = 0 AND expires_at > ?1),
-                 (SELECT COUNT(*) FROM lkq_outbox WHERE relayed = 1 AND expires_at > ?1),
-                 (SELECT COUNT(*) FROM lkq_outbox WHERE kind <> 'user_message' AND expires_at > ?1),
+                 (SELECT COUNT(*) FROM lkq_outbox INDEXED BY lkq_outbox_order
+                      WHERE kind = 'user_message' AND relayed = 0 AND expires_at > ?1 AND priority > ?2),
+                 (SELECT COUNT(*) FROM lkq_outbox INDEXED BY lkq_outbox_order
+                      WHERE relayed = 1 AND expires_at > ?1 AND priority > ?2),
+                 (SELECT COUNT(*) FROM lkq_outbox INDEXED BY lkq_outbox_order
+                      WHERE kind <> 'user_message' AND expires_at > ?1),
                  (SELECT COUNT(*) FROM quarantine_inbox WHERE status = 'pending'),
                  (SELECT COUNT(*) FROM community_docs)",
-            [now],
+            params![now, FILE_PRIORITY],
             |r| {
                 Ok(SharedCounts {
                     queued_messages: r.get(0)?,

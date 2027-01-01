@@ -15,6 +15,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
@@ -37,7 +38,7 @@ import org.nexus.app.ui.theme.LightPalette
 import org.nexus.app.ui.theme.NexusTheme
 
 @Composable
-fun SettingsScreen(vm: DeviceViewModel, device: Device, theme: NexusTheme, onTheme: (NexusTheme) -> Unit) {
+fun SettingsScreen(vm: DeviceViewModel, device: Device, theme: NexusTheme, onTheme: (NexusTheme) -> Unit, onShare: () -> Unit) {
     val simulated by vm.simulateLowBattery.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 12.dp), Arrangement.spacedBy(12.dp)) {
         ScreenTitle("Settings")
@@ -64,6 +65,15 @@ fun SettingsScreen(vm: DeviceViewModel, device: Device, theme: NexusTheme, onThe
                     }
                 }
             }
+        }
+
+        Section("Share Nexus offline") {
+            Text(
+                "People next to you can chat from their browser and download this app, without internet.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(onShare) { Text("Open") }
         }
 
         Section("This phone") {

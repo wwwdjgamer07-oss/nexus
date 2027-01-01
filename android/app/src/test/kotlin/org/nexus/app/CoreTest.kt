@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,6 +44,7 @@ import org.nexus.app.core.ffi.Core
 import org.nexus.app.core.ffi.CoreException
 import org.nexus.app.core.ffi.Delivery
 import org.nexus.app.core.ffi.DeviceTier
+import org.nexus.app.core.ffi.FileState
 import org.nexus.app.core.ffi.PowerMode
 import org.nexus.app.core.searchChats
 import org.nexus.app.mesh.CallPath
@@ -50,6 +52,10 @@ import org.nexus.app.mesh.Mesh
 import org.nexus.app.mesh.Pipe
 import org.nexus.app.mesh.SocketPipe
 import org.nexus.app.mesh.sameNetwork
+import org.nexus.app.share.GuestRoom
+import org.nexus.app.share.ShareServer
+import org.nexus.app.share.wifiQr
+import org.nexus.app.ui.chats.isStuck
 
 /** Runs the Kotlin repository against the real Rust core, built for this computer. */
 class CoreTest {
@@ -475,5 +481,119 @@ class CoreTest {
         assertEquals(listOf("meera"), searchChats(chats, "clinic").map { it.id })
         assertTrue(searchChats(chats, "zzz").isEmpty())
         assertEquals(listOf("meera", "ravi"), searchChats(chats, "").map { it.id })
+    }
+
+    @Test
+    fun fileTravelsAndCanBeOpenedAndDeleted() = runBlocking {
+        val (a, b, _) = wifiFriends()
+        val content = ByteArray(500_000) { (it * 7).toByte() }
+        a.repo.sendFile(a.repo.chats.value.single().id, "plan.pdf", content)
+        a.repo.chats.until { it.single().messages.singleOrNull()?.delivery == Delivery.DELIVERED }
+        val got = b.repo.chats.until { it.single().messages.singleOrNull()?.file?.state == FileState.READY }.single().messages.single()
+        assertEquals("plan.pdf", got.file!!.name)
+        assertTrue(content.contentEquals(b.repo.fileContent(got.id)))
+        b.repo.removeFile(got.id)
+        assertEquals(FileState.REMOVED, b.repo.chats.value.single().messages.single().file!!.state)
+        assertThrows(CoreException::class.java) { runBlocking { b.repo.fileContent(got.id) } }
+        Unit
+    }
+
+    @Test
+    fun filesResumeAtOnceWhenEitherPhoneStopsSavingPower() = runBlocking {
+        for (senderSaves in listOf(true, false)) {
+            val (a, b, _) = wifiFriends()
+            val weak = if (senderSaves) a else b
+            weak.readings.value = phone.copy(batteryPct = 12)
+            weak.repo.device.until { it!!.paused }
+            val chat = a.repo.chats.value.single().id
+            a.repo.sendFile(chat, "x.bin", ByteArray(300_000))
+            a.repo.send(chat, "text goes first")
+            b.repo.chats.until { chats -> chats.single().messages.any { it.text == "text goes first" } }
+            delay(300)
+            assertFalse(b.repo.chats.value.single().messages.any { it.file?.state == FileState.READY })
+            weak.readings.value = phone
+            // Well before the links look again by themselves, after 30 s.
+            b.repo.chats.until { chats -> chats.single().messages.any { it.file?.state == FileState.READY } }
+        }
+    }
+
+    @Test
+    fun smsIsOfferedOnlyForStuckText() {
+        val minute = 60_000L
+        fun message(delivery: Delivery, mine: Boolean = true) = Message("1", mine, "hi", 0, delivery)
+        assertFalse(isStuck(message(Delivery.QUEUED), minute))
+        assertTrue(isStuck(message(Delivery.QUEUED), 3 * minute))
+        assertTrue(isStuck(message(Delivery.FAILED), 0))
+        assertFalse(isStuck(message(Delivery.SENT), minute))
+        assertTrue(isStuck(message(Delivery.SENT), 3 * minute))
+        assertFalse(isStuck(message(Delivery.DELIVERED), 3 * minute))
+        assertFalse(isStuck(message(Delivery.DELIVERED, mine = false), 3 * minute))
+    }
+
+    @Test
+    fun wifiQrEscapesSpecialCharacters() =
+        assertEquals("""WIFI:T:WPA;S:a\;b;P:c\:\\\"d;;""", wifiQr("a;b", "c:\\\"d"))
+
+    /** Sends raw bytes and returns the whole answer. */
+    private fun http(port: Int, request: String, body: ByteArray = ByteArray(0)): String =
+        Socket(InetAddress.getLoopbackAddress(), port).use {
+            it.soTimeout = 5_000
+            it.getOutputStream().write(request.toByteArray() + body)
+            it.getInputStream().readBytes().decodeToString()
+        }
+
+    @Test
+    fun guestPageServesChatAndApkButNothingElse() = runBlocking {
+        val apk = temp.newFile().apply { writeBytes(ByteArray(300_000) { 'x'.code.toByte() }) }
+        val room = GuestRoom()
+        val socket = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
+        val job = scope.launch(Dispatchers.IO) { ShareServer(room, "<p>page</p>", apk).serve(socket) { true } }
+        fun get(path: String) = http(socket.localPort, "GET $path HTTP/1.1\r\nHost: x\r\n\r\n")
+        fun post(name: String, body: ByteArray) =
+            http(socket.localPort, "POST /${room.code}/messages?name=$name HTTP/1.1\r\nContent-Length: ${body.size}\r\n\r\n", body)
+
+        val page = get("/${room.code}")
+        assertTrue(page.startsWith("HTTP/1.1 200") && page.endsWith("<p>page</p>"))
+        assertTrue(post("Zo%C3%AB", "नमस्ते \"<b>\"\n".toByteArray()).startsWith("HTTP/1.1 204"))
+        room.post("Host", "hello", host = true)
+        val first = room.messages.value.first()
+        assertEquals("Zoë" to "नमस्ते \"<b>\"", first.name to first.text)
+        assertTrue(get("/${room.code}/messages?after=0").endsWith("""[{"id":1,"name":"Zoë","text":"नमस्ते \u0022<b>\u0022","host":false},{"id":2,"name":"Host","text":"hello","host":true}]"""))
+        assertTrue(get("/${room.code}/messages?after=2").endsWith("\r\n\r\n[]"))
+        val (head, file) = get("/${room.code}/nexus.apk").split("\r\n\r\n")
+        assertEquals(300_000, file.length)
+        for (header in listOf("Content-Type: application/vnd.android.package-archive", "Content-Length: 300000", "Content-Disposition: attachment; filename=\"nexus.apk\"")) {
+            assertTrue(header, header in head.lines())
+        }
+
+        // Without the code there is nothing, and bad requests do no harm.
+        for (path in listOf("/", "/messages", "/nexus.apk", "/${room.code}/../private.db", "/${room.code}/private.db")) {
+            assertTrue(path, get(path).startsWith("HTTP/1.1 404"))
+        }
+        assertTrue(post("x", ByteArray(0)).startsWith("HTTP/1.1 400"))
+        for (bad in listOf("nonsense\r\n\r\n", "GET /?a=%zz HTTP/1.1\r\n\r\n", "POST / HTTP/1.1\r\nContent-Length: 99999\r\n\r\n", "POST / HTTP/1.1\r\nContent-Length: -1\r\n\r\n")) {
+            assertTrue(bad, http(socket.localPort, bad).startsWith("HTTP/1.1 400"))
+        }
+        assertEquals(2, room.messages.value.size)
+
+        // An open connection must not keep the server alive.
+        val idle = Socket(InetAddress.getLoopbackAddress(), socket.localPort)
+        delay(100)
+        withTimeout(5_000) { job.cancelAndJoin() }
+        assertTrue(socket.isClosed)
+        assertEquals(-1, idle.getInputStream().read())
+    }
+
+    @Test
+    fun guestPageRefusesOtherNetworks() = runBlocking {
+        val room = GuestRoom()
+        val socket = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
+        scope.launch(Dispatchers.IO) { ShareServer(room, "page", null).serve(socket) { false } }
+        val answer = try {
+            http(socket.localPort, "GET /${room.code} HTTP/1.1\r\n\r\n")
+        } catch (_: java.io.IOException) {
+            ""
+        }
+        assertEquals("", answer)
     }
 }

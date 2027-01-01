@@ -3,6 +3,7 @@ package org.nexus.app.core
 import org.nexus.app.core.ffi.Delivery
 import org.nexus.app.core.ffi.DeviceLimits
 import org.nexus.app.core.ffi.DeviceProfile
+import org.nexus.app.core.ffi.FileRecord
 import org.nexus.app.core.ffi.PowerMode
 
 /** What Android reports. Rust derives the tier, power mode and limits from it. */
@@ -22,20 +23,14 @@ data class Device(val readings: DeviceReadings, val profile: DeviceProfile, val 
 
 enum class Route { Direct, Relayed, Queued }
 
-/** A file travels as 6 shards; any [NEEDED] of them rebuild it. */
-data class Attachment(val name: String, val size: String, val shards: Int) {
-    companion object {
-        const val NEEDED = 4
-    }
-}
-
 data class Message(
     val id: String,
     val mine: Boolean,
     val text: String,
     val sentAt: Long,
     val delivery: Delivery = Delivery.DELIVERED,
-    val attachment: Attachment? = null,
+    /** If set, [text] is empty. */
+    val file: FileRecord? = null,
 )
 
 data class Chat(

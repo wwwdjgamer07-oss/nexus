@@ -78,7 +78,7 @@ class MeshService : Service() {
         scope.launch { keepRunning(mesh, Radio.Lan) { LanRadio(this@MeshService, mesh).run() } }
         scope.launch {
             // Never pull the link out from under a call.
-            saving.combine(inCall) { save, call -> save && !call }.distinctUntilChanged().collectLatest { on ->
+            combine(saving, app.hotspot, inCall) { save, hotspot, call -> (save || hotspot) && !call }.distinctUntilChanged().collectLatest { on ->
                 if (!on) runWifi(mesh)
                 else listOf(Radio.WifiAware, Radio.WifiDirect).forEach { mesh.setState(it, RadioState.Paused) }
             }

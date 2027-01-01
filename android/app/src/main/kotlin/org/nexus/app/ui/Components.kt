@@ -181,6 +181,7 @@ fun Composer(
     onSend: suspend (String) -> Boolean,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    leading: (@Composable () -> Unit)? = null,
 ) {
     var text by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -198,6 +199,7 @@ fun Composer(
         }
     }
     Row(modifier.fillMaxWidth().padding(8.dp), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
+        leading?.invoke()
         TextField(
             value = text,
             onValueChange = { text = it.take(MAX_CHARS) },

@@ -47,25 +47,10 @@ class LanRadio(context: Context, private val mesh: Mesh) {
     /** Android looks up one service at a time. */
     private val resolving = Mutex()
 
-    suspend fun run() = wifi().collectLatest { wifi ->
+    suspend fun run() = connectivity.wifi().collectLatest { wifi ->
         mesh.setState(Radio.Lan, if (wifi == null) RadioState.NoNetwork else RadioState.Searching)
         if (wifi != null) session(wifi.first, wifi.second)
     }
-
-    private fun wifi() = callbackFlow {
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
-                trySend(properties.linkAddresses.firstOrNull { it.address is Inet4Address }?.let { network to it })
-            }
-
-            override fun onLost(network: Network) {
-                trySend(null)
-            }
-        }
-        trySend(null)
-        connectivity.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), callback)
-        awaitClose { connectivity.unregisterNetworkCallback(callback) }
-    }.distinctUntilChanged()
 
     private suspend fun session(network: Network, own: LinkAddress) = coroutineScope {
         val token = newToken()
@@ -175,6 +160,22 @@ class LanRadio(context: Context, private val mesh: Mesh) {
         return InetSocketAddress(address, info.port)
     }
 }
+
+/** The Wi-Fi network this phone has joined and its own address there, or null. */
+internal fun ConnectivityManager.wifi() = callbackFlow {
+    val callback = object : ConnectivityManager.NetworkCallback() {
+        override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
+            trySend(properties.linkAddresses.firstOrNull { it.address is Inet4Address }?.let { network to it })
+        }
+
+        override fun onLost(network: Network) {
+            trySend(null)
+        }
+    }
+    trySend(null)
+    registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), callback)
+    awaitClose { unregisterNetworkCallback(callback) }
+}.distinctUntilChanged()
 
 /** True if [other] is on the same network. */
 internal fun LinkAddress.covers(other: InetAddress) = sameNetwork(address.address, other.address, prefixLength)

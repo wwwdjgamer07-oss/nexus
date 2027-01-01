@@ -110,6 +110,8 @@ dependencies {
     implementation("net.java.dev.jna:jna:5.19.1@aar")
     // Voice and video calls. Current Chromium code, and no other libraries come with it.
     implementation("io.github.webrtc-sdk:android:150.7871.10")
+    // QR codes. R8 keeps only the encoder.
+    implementation("com.google.zxing:core:3.6.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
     testImplementation("net.java.dev.jna:jna:5.19.1")

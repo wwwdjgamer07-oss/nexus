@@ -3,6 +3,7 @@ package org.nexus.app.core
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Finishes even if the screen closes. Returns why it failed, or null. */
 private suspend fun ViewModel.attempt(action: suspend () -> Unit): String? = viewModelScope.async {
@@ -54,6 +56,15 @@ class ChatsViewModel(private val core: CoreRepository) : ViewModel() {
     }
 
     suspend fun send(chatId: String, text: String) = attempt { core.send(chatId, text.trim()) }
+
+    suspend fun sendFile(chatId: String, read: () -> Pair<String, ByteArray>) = attempt {
+        val (name, content) = withContext(Dispatchers.IO) { read() }
+        core.sendFile(chatId, name, content)
+    }
+
+    suspend fun openFile(messageId: String, open: suspend (ByteArray) -> Unit) = attempt { open(core.fileContent(messageId)) }
+
+    suspend fun removeFile(messageId: String) = attempt { core.removeFile(messageId) }
 
     suspend fun shareCode(share: (String) -> Unit) = attempt { share(core.contactCode()) }
 

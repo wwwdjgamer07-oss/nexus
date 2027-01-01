@@ -9,9 +9,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
-use super::{Core, CoreError, MESSAGE_TTL_MS, Result, lock, to_hex};
+use super::{Core, CoreError, MESSAGE_TTL_MS, Received, Result, lock, to_hex};
 use crate::crypto::{Envelope, Handshake, PeerId, Session};
-use crate::db::{DbError, Delivery, GatewayBeacon};
+use crate::db::{DbError, Delivery, FILE_PRIORITY, GatewayBeacon};
 use crate::routing::PeerStatus;
 
 const VERSION: u8 = 1;
@@ -29,6 +29,8 @@ const MIN_HELLO_INTERVAL_MS: i64 = 60_000;
 const ACK_TIMEOUT_MS: i64 = 120_000;
 /// Our own messages use 100.
 const RELAY_PRIORITY: u8 = 50;
+/// How long to wait after the other side paused files. Each try costs one part.
+const FILE_PAUSE_MS: i64 = 5 * 60_000;
 /// Wi-Fi reports no signal strength per peer.
 const DEFAULT_RSSI: i16 = -70;
 
@@ -42,6 +44,10 @@ const CALL_ANSWER: u8 = 6;
 const CALL_CANDIDATE: u8 = 7;
 const CALL_HANGUP: u8 = 8;
 const CALL_CAMERA: u8 = 9;
+/// Like `MESSAGE`, but part of a file: relays give it less space, and it can be paused.
+const FILE_PART: u8 = 10;
+/// The pause that we answered with is over.
+const FILES_RESUMED: u8 = 11;
 /// An offer with audio and video is about 5 kB.
 const MAX_SDP: usize = 16 * 1024;
 /// Type, outbox ID, remaining lifetime, recipient.
@@ -57,6 +63,10 @@ enum Outcome {
     /// The other side will carry it on.
     Relayed,
     Refused,
+    /// Belongs to a file that the recipient has completely; the rest is not needed.
+    FileDone,
+    /// No files for now: saving power, or out of space.
+    FilesPaused,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -175,6 +185,14 @@ enum Phase {
     Broken,
 }
 
+/// The message waiting for its ACK.
+struct InFlight {
+    id: i64,
+    dest: PeerId,
+    is_file: bool,
+    sent_at: i64,
+}
+
 struct State {
     phase: Phase,
     max_part: usize,
@@ -190,8 +208,11 @@ struct State {
     hello_received_at: Option<i64>,
     carries_messages: bool,
     offered: HashSet<i64>,
-    /// Outbox ID, recipient and time of the message waiting for its ACK.
-    in_flight: Option<(i64, PeerId, i64)>,
+    in_flight: Option<InFlight>,
+    /// The other side takes no files before this time.
+    files_after: i64,
+    /// We turned files away to save power, and the other side waits to hear when that ends.
+    files_turned_away: bool,
     /// Received with the current packet.
     call: Option<CallSignal>,
 }
@@ -298,6 +319,8 @@ impl Link {
             carries_messages: true,
             offered: HashSet::new(),
             in_flight: None,
+            files_after: 0,
+            files_turned_away: false,
             call: None,
         };
         let handshake = if initiator {
@@ -414,11 +437,13 @@ impl Link {
                     Err(other) => Err(other.into()),
                 }
             }
-            MESSAGE => {
+            kind @ (MESSAGE | FILE_PART) => {
                 let id = i64::from_be_bytes(r.take()?);
                 let ttl_ms = u32::from_be_bytes(r.take()?);
                 let dest: PeerId = r.take()?;
-                let outcome = self.accept_message(&dest, r.0, ttl_ms, now);
+                let outcome = self.accept_message(&dest, r.0, ttl_ms, kind == FILE_PART, now);
+                state.files_turned_away |=
+                    outcome == Outcome::FilesPaused && lock(&self.core.shared).files_paused();
                 state
                     .frames
                     .push_back([&[ACK][..], &id.to_be_bytes(), &[outcome as u8]].concat());
@@ -428,14 +453,22 @@ impl Link {
                 let id = i64::from_be_bytes(r.take()?);
                 let outcome = r.u8()?;
                 r.end()?;
-                let Some((expected, dest, _)) = state.in_flight.take() else {
-                    return Err(CoreError::Protocol);
-                };
-                if id != expected {
+                let sent = state.in_flight.take().ok_or(CoreError::Protocol)?;
+                if id != sent.id {
                     return Err(CoreError::Protocol);
                 }
-                self.settle(id, outcome, dest == *peer, now)?;
+                if sent.is_file && outcome == Outcome::FilesPaused as u8 {
+                    // Not a failed try: it goes again as soon as the pause is over.
+                    state.files_after = now.saturating_add(FILE_PAUSE_MS);
+                    return Ok(false);
+                }
+                self.settle(id, outcome, sent.dest == *peer, now)?;
                 Ok(true)
+            }
+            FILES_RESUMED => {
+                r.end()?;
+                state.files_after = 0;
+                Ok(false)
             }
             kind @ CALL_OFFER..=CALL_CAMERA => {
                 // Strangers may relay for us, but must not make the phone ring.
@@ -450,20 +483,37 @@ impl Link {
     }
 
     /// A failure here is an answer to the sender, not a reason to drop the link.
-    fn accept_message(&self, dest: &PeerId, envelope: &[u8], ttl_ms: u32, now: i64) -> Outcome {
+    fn accept_message(
+        &self,
+        dest: &PeerId,
+        envelope: &[u8],
+        ttl_ms: u32,
+        is_file: bool,
+        now: i64,
+    ) -> Outcome {
+        if is_file && lock(&self.core.shared).files_paused() {
+            return Outcome::FilesPaused;
+        }
         let Ok(envelope) = Envelope::from_bytes(envelope.to_vec()) else {
             return Outcome::Refused;
         };
         if *dest == self.core.identity.peer_id() {
             return match self.core.receive_envelope(&envelope, now) {
-                Ok(()) => Outcome::Delivered,
+                Ok(Received::Saved) => Outcome::Delivered,
+                Ok(Received::File) => Outcome::FileDone,
+                Ok(Received::NoRoom) => Outcome::FilesPaused,
                 Err(_) => Outcome::Refused,
             };
         }
         let ttl_ms = ttl_ms.min(MESSAGE_TTL_MS);
+        let priority = if is_file {
+            FILE_PRIORITY
+        } else {
+            RELAY_PRIORITY
+        };
         let stored = ttl_ms > 0
             && lock(&self.core.shared)
-                .enqueue_relayed(dest, &envelope, RELAY_PRIORITY, now, ttl_ms)
+                .enqueue_relayed(dest, &envelope, priority, now, ttl_ms)
                 .is_ok();
         if stored {
             Outcome::Relayed
@@ -475,13 +525,29 @@ impl Link {
     fn settle(&self, id: i64, outcome: u8, from_recipient: bool, now: i64) -> Result<()> {
         let private = lock(&self.core.private);
         let shared = lock(&self.core.shared);
-        if outcome == Outcome::Delivered as u8 && from_recipient {
+        let arrived = from_recipient
+            && (outcome == Outcome::Delivered as u8 || outcome == Outcome::FileDone as u8);
+        let relayed =
+            !arrived && (outcome == Outcome::Delivered as u8 || outcome == Outcome::Relayed as u8);
+        if let Some(file) = private.file_of_outbox(id)? {
+            if arrived && outcome == Outcome::FileDone as u8 {
+                for part in private.end_sending(&file, Delivery::Delivered)? {
+                    shared.ack_lkq(part)?;
+                }
+            } else if arrived {
+                private.hand_part(&file, id, 2)?;
+                shared.ack_lkq(id)?;
+            } else {
+                if relayed {
+                    private.hand_part(&file, id, 1)?;
+                }
+                shared.retry_lkq(id, now)?;
+            }
+        } else if arrived {
             // Status first: after a crash in between, it is sent twice rather than shown as lost.
             private.set_delivery_by_outbox(id, Delivery::Delivered)?;
             shared.ack_lkq(id)?;
-        } else if outcome != Outcome::Refused as u8
-            && !private.set_delivery_by_outbox(id, Delivery::Sent)?
-        {
+        } else if relayed && !private.set_delivery_by_outbox(id, Delivery::Sent)? {
             // Carried for somebody else: the next device is responsible now.
             shared.ack_lkq(id)?;
         } else {
@@ -506,6 +572,10 @@ impl Link {
         {
             state.hello_sent_at = Some(now);
             self.queue_hello(state, &peer, now)?;
+        }
+        if state.files_turned_away && !lock(&self.core.shared).files_paused() {
+            state.files_turned_away = false;
+            state.frames.push_back(vec![FILES_RESUMED]);
         }
         let frame = match state.frames.pop_front() {
             Some(frame) => frame,
@@ -557,8 +627,8 @@ impl Link {
 
     /// One message at a time; the ACK of one lets the next one go.
     fn next_message(&self, state: &mut State, peer: &PeerId, now: i64) -> Result<Option<Vec<u8>>> {
-        if let Some((_, _, sent_at)) = state.in_flight {
-            return if now.saturating_sub(sent_at) > ACK_TIMEOUT_MS {
+        if let Some(sent) = &state.in_flight {
+            return if now.saturating_sub(sent.sent_at) > ACK_TIMEOUT_MS {
                 Err(CoreError::Stalled)
             } else {
                 Ok(None)
@@ -573,10 +643,14 @@ impl Link {
         let shared = lock(&self.core.shared);
         let mut routes = lock(&self.core.routes);
         routes.age(now);
+        let no_files = shared.files_paused() || now < state.files_after;
         let chosen = shared
             .candidates(peer, MAX_ENVELOPE as u64, now)?
             .into_iter()
             .find(|c| {
+                if c.is_file && no_files {
+                    return false;
+                }
                 if c.dest_id == *peer {
                     // Meeting the recipient beats any retry delay, once per connection.
                     return c.due || !state.offered.contains(&c.id);
@@ -591,14 +665,20 @@ impl Link {
             return Ok(None);
         };
         state.offered.insert(item.id);
-        state.in_flight = Some((item.id, chosen.dest_id, now));
+        state.in_flight = Some(InFlight {
+            id: item.id,
+            dest: chosen.dest_id,
+            is_file: chosen.is_file,
+            sent_at: now,
+        });
+        let kind = if chosen.is_file { FILE_PART } else { MESSAGE };
         let ttl_ms = item
             .expires_at
             .saturating_sub(now)
             .clamp(0, i64::from(u32::MAX)) as u32;
         Ok(Some(
             [
-                &[MESSAGE][..],
+                &[kind][..],
                 &item.id.to_be_bytes(),
                 &ttl_ms.to_be_bytes(),
                 &chosen.dest_id,
@@ -664,6 +744,7 @@ mod tests {
     use super::super::tests::{dir, only_message, open, profile};
     use super::*;
     use crate::crypto::Identity;
+    use crate::db::FileState;
     use crate::device::PowerMode;
 
     const MINUTE: i64 = 60_000;
@@ -977,10 +1058,10 @@ mod tests {
         for n in 0..200_u32 {
             let mut junk = vec![0; 60_000];
             junk[..4].copy_from_slice(&n.to_be_bytes());
-            let outcome = link.accept_message(&[9; 32], &junk, 1_000, 0);
+            let outcome = link.accept_message(&[9; 32], &junk, 1_000, false, 0);
             assert_eq!(outcome, Outcome::Relayed);
             // The same one again takes no space.
-            link.accept_message(&[9; 32], &junk, 1_000, 0);
+            link.accept_message(&[9; 32], &junk, 1_000, false, 0);
         }
         let relaying = a.status(0).unwrap().counts.relaying;
         assert!((80..=87).contains(&relaying), "{relaying}");
@@ -990,5 +1071,223 @@ mod tests {
         let counts = a.status(0).unwrap().counts;
         assert_eq!(counts.queued_messages, 100);
         assert!(counts.relaying < relaying, "ours take the space back");
+    }
+
+    fn file(core: &Core, now: i64) -> super::super::files::FileRecord {
+        only_message(core, now).file.unwrap()
+    }
+
+    fn saving(on: bool) -> crate::device::DeviceProfile {
+        crate::device::DeviceProfile {
+            power_mode: if on {
+                PowerMode::Conservation
+            } else {
+                PowerMode::Balanced
+            },
+            ..profile()
+        }
+    }
+
+    fn bytes(len: usize) -> Vec<u8> {
+        (0..len).map(|i| (i * 7 + i / 251) as u8).collect()
+    }
+
+    #[test]
+    fn file_crosses_a_link_and_leaves_nothing_behind() {
+        for len in [1, 700_001] {
+            let (a, b) = (open(&dir("file-a")), open(&dir("file-b")));
+            let chat = befriend(&a, &b);
+            a.send_file(chat, "../plan.pdf".into(), bytes(len), 0)
+                .unwrap();
+            assert_eq!(only_message(&a, 0).delivery, Delivery::Queued);
+            let (la, lb) = connect(&a, &b, 60_000);
+            run(&la, &lb, 0);
+            assert_eq!(only_message(&a, 0).delivery, Delivery::Delivered);
+            let got = only_message(&b, 0);
+            let record = file(&b, 0);
+            assert_eq!(
+                (record.name.as_str(), record.state),
+                ("_plan.pdf", FileState::Ready)
+            );
+            assert!(b.file_content(got.id.clone()).unwrap() == bytes(len));
+            // The two parity shards were not needed any more.
+            assert!(
+                lock(&a.shared)
+                    .candidates(&[0; 32], u64::MAX >> 1, 0)
+                    .unwrap()
+                    .is_empty()
+            );
+            b.remove_file(got.id.clone()).unwrap();
+            assert!(matches!(
+                b.file_content(got.id),
+                Err(CoreError::UnknownFile)
+            ));
+        }
+    }
+
+    #[test]
+    fn file_survives_the_loss_of_any_two_shards_on_the_way() {
+        for lost in [[0, 1], [2, 5], [3, 4]] {
+            let (a, r, b) = (open(&dir("fr-a")), open(&dir("fr-r")), open(&dir("fr-b")));
+            let chat = befriend(&a, &b);
+            let (lr, lb) = connect(&r, &b, 60_000);
+            run(&lr, &lb, 0);
+            a.send_file(chat, "x.bin".into(), bytes(1_000), 0).unwrap();
+            let (la, lr) = connect(&a, &r, 60_000);
+            run(&la, &lr, 0);
+            assert_eq!(only_message(&a, 0).delivery, Delivery::Sent);
+            let parts = lock(&r.shared).candidates(&[0; 32], 100_000, 0).unwrap();
+            assert_eq!(parts.len(), 6);
+            for shard in lost {
+                lock(&r.shared).ack_lkq(parts[shard].id).unwrap();
+            }
+            let (lr, lb) = connect(&r, &b, 60_000);
+            run(&lr, &lb, MINUTE);
+            assert_eq!(file(&b, 0).state, FileState::Ready, "lost {lost:?}");
+            assert!(b.file_content(only_message(&b, 0).id).unwrap() == bytes(1_000));
+            // Meeting B later settles it on A's side.
+            let (la, lb) = connect(&a, &b, 60_000);
+            run(&la, &lb, MINUTE);
+            assert_eq!(only_message(&a, MINUTE).delivery, Delivery::Delivered);
+        }
+    }
+
+    #[test]
+    fn conservation_pauses_files_but_not_messages() {
+        for sender_saves in [true, false] {
+            let (a, b) = (open(&dir("fp-a")), open(&dir("fp-b")));
+            let chat = befriend(&a, &b);
+            let weak = if sender_saves { &a } else { &b };
+            weak.set_profile(saving(true), 0).unwrap();
+            a.send_file(chat.clone(), "x.bin".into(), bytes(300_000), 0)
+                .unwrap();
+            a.send_message(chat, "hi".into(), 0).unwrap();
+            let (la, lb) = connect(&a, &b, 60_000);
+            run(&la, &lb, 0);
+            assert_eq!(only_message(&b, 0).text, "hi");
+            weak.set_profile(saving(false), 0).unwrap();
+            // At once, not at the next try.
+            run(&la, &lb, 1);
+            let chats = b.chats(1).unwrap();
+            let files: Vec<_> = chats[0]
+                .messages
+                .iter()
+                .filter_map(|m| m.file.as_ref())
+                .collect();
+            assert_eq!(files[0].state, FileState::Ready);
+        }
+    }
+
+    #[test]
+    fn paused_files_do_not_block_messages() {
+        let (a, b) = (open(&dir("pf-a")), open(&dir("pf-b")));
+        let chat = befriend(&a, &b);
+        // 40 MB free storage: a 10 MB outbox, half of it while saving power.
+        let small = |mode| crate::device::DeviceProfile::new(8_000, 40, 8, false, false, mode);
+        a.set_profile(small(PowerMode::Balanced), 0).unwrap();
+        for len in [3_400_000, 30_000, 4_000] {
+            while a.send_file(chat.clone(), "x".into(), bytes(len), 0).is_ok() {}
+        }
+        a.set_profile(small(PowerMode::Conservation), 0).unwrap();
+        for _ in 0..20 {
+            a.send_message(chat.clone(), "help ".repeat(1_000), 0)
+                .unwrap();
+        }
+        assert_eq!(a.status(0).unwrap().counts.queued_messages, 20);
+    }
+
+    #[test]
+    fn file_crosses_bluetooth_sized_packets() {
+        for max_packet in [20, 244, 512] {
+            let (a, b) = (open(&dir("fb-a")), open(&dir("fb-b")));
+            let chat = befriend(&a, &b);
+            a.send_file(chat, "x.bin".into(), bytes(200_000), 0)
+                .unwrap();
+            let (la, lb) = connect(&a, &b, max_packet);
+            run(&la, &lb, 0);
+            assert!(b.file_content(only_message(&b, 0).id).unwrap() == bytes(200_000));
+        }
+    }
+
+    #[test]
+    fn full_phone_takes_the_file_once_there_is_room() {
+        let (a, b) = (open(&dir("full-a")), open(&dir("full-b")));
+        let chat = befriend(&a, &b);
+        // 8 MB free storage: 2 MB for files.
+        let small =
+            crate::device::DeviceProfile::new(8_000, 8, 8, false, false, PowerMode::Balanced);
+        b.set_profile(small, 0).unwrap();
+        a.send_file(chat, "big.bin".into(), bytes(2_000_000), 0)
+            .unwrap();
+        let (la, lb) = connect(&a, &b, 60_000);
+        run(&la, &lb, 0);
+        assert_eq!(file(&b, 0).state, FileState::NoRoom);
+        b.set_profile(profile(), 0).unwrap();
+        run(&la, &lb, 6 * MINUTE);
+        assert_eq!(file(&b, 0).state, FileState::Ready);
+    }
+
+    #[test]
+    fn files_leave_room_for_messages_and_can_be_cancelled() {
+        let (a, b) = (open(&dir("cap-a")), open(&dir("cap-b")));
+        let chat = befriend(&a, &b);
+        // 40 MB free storage: a 10 MB outbox, 5 MB of it for files.
+        let small =
+            crate::device::DeviceProfile::new(8_000, 40, 8, false, false, PowerMode::Balanced);
+        a.set_profile(small, 0).unwrap();
+        let send = |len| a.send_file(chat.clone(), "x".into(), bytes(len), 0);
+        assert!(matches!(send(0), Err(CoreError::InvalidFile)));
+        assert!(matches!(
+            send(16 * 1024 * 1024 + 1),
+            Err(CoreError::InvalidFile)
+        ));
+        send(3_000_000).unwrap();
+        assert!(matches!(send(3_000_000), Err(CoreError::NoRoomForFile)));
+        // The refused one left no trace.
+        let id = only_message(&a, 0).id;
+        assert_eq!(a.status(0).unwrap().counts.queued_messages, 0);
+        a.remove_file(id).unwrap();
+        assert_eq!(only_message(&a, 0).delivery, Delivery::Failed);
+        send(3_000_000).unwrap();
+    }
+
+    #[test]
+    fn relayed_files_never_push_out_messages() {
+        let a = open(&dir("ff-a"));
+        let small =
+            crate::device::DeviceProfile::new(8_000, 40, 8, false, false, PowerMode::Balanced);
+        a.set_profile(small, 0).unwrap();
+        let link = a.clone().open_link(true, 500, true).unwrap();
+        let junk = |n: u8| [&[n; 32][..], &[0; 60_000]].concat();
+        link.accept_message(&[9; 32], &junk(255), 1_000, false, 0);
+        for n in 0..200 {
+            let outcome = link.accept_message(&[9; 32], &junk(n), 1_000, true, 0);
+            assert_eq!(outcome, Outcome::Relayed);
+        }
+        assert_eq!(a.status(0).unwrap().counts.relaying, 1);
+    }
+
+    #[test]
+    fn unfinished_file_expires_and_a_crash_shows_as_failed() {
+        let (a, b) = (open(&dir("fe-a")), open(&dir("fe-b")));
+        let chat = befriend(&a, &b);
+        a.send_file(chat, "x".into(), bytes(300_000), 0).unwrap();
+        let (la, lb) = connect(&a, &b, 60_000);
+        for _ in 0..12 {
+            for (from, to) in [(&la, &lb), (&lb, &la)] {
+                if let Some(packet) = from.next_packet(0).unwrap() {
+                    to.receive(packet, 0).unwrap();
+                }
+            }
+        }
+        assert_eq!(file(&b, 0).state, FileState::Receiving);
+        assert!((1..100).contains(&file(&b, 0).percent));
+        let week = 7 * 24 * 60 * MINUTE;
+        assert_eq!(only_message(&a, week).delivery, Delivery::Failed);
+        lock(&b.private).expire_files(2 * week).unwrap();
+        assert_eq!(
+            (file(&b, 0).state, file(&b, 0).shards),
+            (FileState::Expired, 0)
+        );
     }
 }

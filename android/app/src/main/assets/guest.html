@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nexus nearby</title>
+<style>
+:root { color-scheme: light dark; --bg: #f8fafc; --card: #fff; --text: #0f172a; --muted: #64748b; --in: #e0f2fe; --main: #2563eb }
+@media (prefers-color-scheme: dark) { :root { --bg: #05050a; --card: #0f111d; --text: #f8fafc; --muted: #94a3b8; --in: #181b2c; --main: #6366f1 } }
+* { box-sizing: border-box }
+body { margin: 0 auto; max-width: 640px; height: 100dvh; display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, sans-serif }
+header, form { background: var(--card); padding: 12px 16px }
+h1 { font-size: 20px; margin: 0 }
+p { margin: 4px 0; font-size: 14px; color: var(--muted) }
+a { display: block; margin: 12px 0 4px; padding: 12px; border-radius: 24px; background: var(--main); color: #fff; text-align: center; text-decoration: none; font-weight: 600 }
+main { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 6px }
+.m { max-width: 80%; align-self: flex-start; background: var(--in); border-radius: 16px; padding: 8px 12px; overflow-wrap: anywhere; white-space: pre-wrap }
+.m.own { align-self: flex-end; background: var(--main); color: #fff }
+.m b { display: block; font-size: 13px }
+form { display: flex; gap: 8px; flex-wrap: wrap }
+input { font: inherit; color: inherit; background: var(--in); border: 0; border-radius: 24px; padding: 12px 16px; min-width: 0 }
+#name { width: 100% }
+#text { flex: 1 }
+button { font: inherit; font-weight: 600; border: 0; border-radius: 24px; padding: 12px 20px; background: var(--main); color: #fff }
+</style>
+</head>
+<body>
+<header>
+<h1>Nexus nearby</h1>
+<p id="state" role="status">Connecting…</p>
+<!--APK-->
+</header>
+<main id="list" aria-live="polite"></main>
+<form id="form">
+<input id="name" maxlength="32" placeholder="Your name" aria-label="Your name" autocomplete="nickname">
+<input id="text" maxlength="2000" placeholder="Message" aria-label="Message" autocomplete="off">
+<button>Send</button>
+</form>
+<script>
+const $ = id => document.getElementById(id), base = location.pathname.replace(/\/$/, '') + '/messages'
+let last = 0, sent = []
+const online = 'Connected to the phone next to you. Not end-to-end encrypted, so share nothing secret.'
+const say = text => { if ($('state').textContent !== text) $('state').textContent = text }
+if (/iPhone|iPad/.test(navigator.userAgent)) document.querySelectorAll('.apk').forEach(e => e.remove())
+
+function show(m) {
+  const box = document.createElement('div'), who = document.createElement('b'), mine = sent.indexOf(m.name + '\n' + m.text)
+  box.className = 'm'
+  if (!m.host && mine >= 0) { box.className = 'm own'; sent.splice(mine, 1) }
+  who.textContent = m.host ? m.name + ' (host)' : m.name
+  box.append(who, m.text)
+  $('list').append(box)
+  $('list').scrollTop = $('list').scrollHeight
+}
+
+let busy = false
+async function poll() {
+  if (busy) return
+  busy = true
+  try {
+    const answer = await fetch(base + '?after=' + last)
+    if (!answer.ok) throw 0
+    for (const m of await answer.json()) { last = m.id; show(m) }
+    say(online)
+  } catch { say('Not connected. The other phone may have closed the page.') }
+  busy = false
+}
+
+$('form').onsubmit = async event => {
+  event.preventDefault()
+  const name = $('name').value.trim() || 'Guest', text = $('text').value.trim()
+  if (!text) return
+  sent.push(name + '\n' + text)
+  try {
+    const answer = await fetch(base + '?name=' + encodeURIComponent(name), { method: 'POST', body: text })
+    if (!answer.ok) throw 0
+    $('text').value = ''
+    poll()
+  } catch { sent.pop(); say('Not sent. Try again.') }
+}
+poll()
+setInterval(poll, 1500)
+</script>
+</body>
+</html>

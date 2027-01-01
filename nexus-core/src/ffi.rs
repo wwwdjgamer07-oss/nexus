@@ -1,6 +1,7 @@
 //! The Kotlin boundary. IDs cross as hex, private keys never do: the only secret passed in is
 //! the 32-byte storage key, and nothing secret is ever returned.
 
+mod files;
 mod link;
 
 use std::path::Path;
@@ -13,6 +14,8 @@ use crate::crypto::{CryptoError, Envelope, Identity, PROOF, PeerId, verify_key_p
 use crate::db::{DbError, Delivery, Id, Message, Peer, PrivateDb, SharedCounts, SharedDb};
 use crate::device::{DeviceLimits, DeviceProfile, PowerMode};
 use crate::routing::RoutingTable;
+use crate::shard::ShardError;
+use files::{FileRecord, Part};
 use link::Link;
 
 const MESSAGE_TTL_MS: u32 = 7 * 24 * 60 * 60 * 1_000;
@@ -51,6 +54,16 @@ pub enum CoreError {
     Stalled,
     #[error("calls need a direct Wi-Fi link")]
     NoCallLink,
+    #[error("a file needs 1 byte to 16 MB")]
+    InvalidFile,
+    #[error(
+        "no room to queue this file now: wait until others are sent, send a smaller one, or charge the phone if it is saving power"
+    )]
+    NoRoomForFile,
+    #[error("this file is not here")]
+    UnknownFile,
+    #[error("the file cannot be split or rebuilt: {0}")]
+    Shard(#[from] ShardError),
     #[error("storage error: {0}")]
     Storage(DbError),
     #[error("crypto error: {0}")]
@@ -86,6 +99,8 @@ pub struct MessageRecord {
     pub text: String,
     pub sent_at: i64,
     pub delivery: Delivery,
+    /// Set for a file; the text is empty then.
+    pub file: Option<FileRecord>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -186,6 +201,7 @@ impl Core {
         private.save_device_config(&profile, now)?;
         // Picks up messages saved just before a crash.
         flush(&private, &shared, &identity, now)?;
+        private.expire_files(now)?;
         Ok(Arc::new(Self {
             routes: Mutex::new(RoutingTable::load(&private, identity.peer_id(), now)?),
             battery_pct: AtomicU8::new(100),
@@ -281,6 +297,7 @@ impl Core {
                         None => false,
                     };
                 messages.push(MessageRecord {
+                    file: self.file_record(&private, &m.id)?,
                     id: to_hex(&m.id),
                     mine: m.sender_id.is_none(),
                     text: m.body,
@@ -315,13 +332,7 @@ impl Core {
             return Err(CoreError::InvalidMessage);
         }
         let private = lock(&self.private);
-        let chat: Id = from_hex(&chat_id).ok_or(CoreError::UnknownChat)?;
-        private
-            .conversations()?
-            .into_iter()
-            .find(|c| c.id == chat)
-            .and_then(|c| c.peer_id)
-            .ok_or(CoreError::UnknownChat)?;
+        let (chat, _) = recipient(&private, &chat_id)?;
         private.insert_message(&Message {
             id: private.new_id()?,
             conversation_id: chat,
@@ -369,19 +380,24 @@ impl Core {
 
 /// Not exported: only links call these.
 impl Core {
-    /// Opens an envelope addressed to this device and saves the message. Repeats are ignored.
-    fn receive_envelope(&self, envelope: &Envelope, now: i64) -> Result<()> {
+    /// Opens an envelope addressed to this device and saves the message or part of a file.
+    /// Repeats are ignored.
+    fn receive_envelope(&self, envelope: &Envelope, now: i64) -> Result<Received> {
         let (sender, content) = self
             .identity
             .open_envelope(envelope)
             .map_err(|_| CoreError::InvalidEnvelope)?;
-        let (id, sent_at, body) = parse_content(&content).ok_or(CoreError::InvalidEnvelope)?;
         let private = lock(&self.private);
         let conversation_id = private
             .conversation_with(&sender)?
             .ok_or(CoreError::UnknownSender)?;
+        if Part::is_part(&content) {
+            let part = Part::parse(&content).ok_or(CoreError::InvalidEnvelope)?;
+            return self.receive_part(&private, sender, conversation_id, &part, now);
+        }
+        let (id, sent_at, body) = parse_content(&content).ok_or(CoreError::InvalidEnvelope)?;
         if private.message(&id)?.is_some() {
-            return Ok(());
+            return Ok(Received::Saved);
         }
         private.insert_message(&Message {
             id,
@@ -392,8 +408,29 @@ impl Core {
             sent_at: sent_at.min(now),
             delivery: Delivery::Delivered,
         })?;
-        Ok(())
+        Ok(Received::Saved)
     }
+}
+
+/// What became of an envelope addressed to this device.
+enum Received {
+    Saved,
+    /// It belongs to a file that is complete.
+    File,
+    NoRoom,
+}
+
+/// The conversation with this ID and the other person in it.
+fn recipient(private: &PrivateDb, chat_id: &str) -> Result<(Id, Peer)> {
+    let chat: Id = from_hex(chat_id).ok_or(CoreError::UnknownChat)?;
+    let peer = private
+        .conversations()?
+        .into_iter()
+        .find(|c| c.id == chat)
+        .and_then(|c| c.peer_id)
+        .ok_or(CoreError::UnknownChat)?;
+    let peer = private.peer(&peer)?.ok_or(CoreError::UnknownChat)?;
+    Ok((chat, peer))
 }
 
 /// Hands every saved but unqueued message to the outbox. The two databases cannot share a
@@ -405,6 +442,11 @@ fn flush(private: &PrivateDb, shared: &SharedDb, identity: &Identity, now: i64) 
     }
     let chats = private.conversations()?;
     for m in waiting {
+        if private.file(&m.id)?.is_some() {
+            // A crash hit before its parts were queued, and they are gone.
+            private.set_delivery(&m.id, Delivery::Failed)?;
+            continue;
+        }
         let peer = match chats
             .iter()
             .find(|c| c.id == m.conversation_id)
