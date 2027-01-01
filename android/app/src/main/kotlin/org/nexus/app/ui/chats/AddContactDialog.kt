@@ -55,8 +55,8 @@ fun AddContactDialog(vm: ChatsViewModel, draft: ContactDraft, onDraft: (ContactD
                 Text("Scan your friend's code. When your phones meet, they get a request and accept it. Or they scan your code too.")
                 Button(onScan, Modifier.fillMaxWidth()) { Text("Scan QR code") }
                 OutlinedButton(onMyCode, Modifier.fillMaxWidth()) { Text("Show my code") }
-                OutlinedTextField(draft.name, { onDraft(draft.copy(name = it)) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
-                OutlinedTextField(draft.code, { onDraft(draft.copy(code = it)) }, Modifier.fillMaxWidth(), label = { Text("Friend's code") }, maxLines = 3)
+                OutlinedTextField(draft.name, { onDraft(draft.copy(name = it)) }, Modifier.fillMaxWidth(), label = { Text("Name (optional)") }, singleLine = true)
+                OutlinedTextField(draft.code, { onDraft(draft.copy(code = it)) }, Modifier.fillMaxWidth(), label = { Text("Friend's link or code") }, maxLines = 3)
                 error?.let { Text(it.replaceFirstChar(Char::uppercase), color = MaterialTheme.colorScheme.error) }
             }
         },
@@ -64,11 +64,11 @@ fun AddContactDialog(vm: ChatsViewModel, draft: ContactDraft, onDraft: (ContactD
             TextButton(
                 {
                     scope.launch {
-                        error = vm.addContact(draft.code, draft.name)
+                        error = vm.addContact(contactCodeIn(draft.code) ?: draft.code, draft.name)
                         if (error == null) onDraft(null)
                     }
                 },
-                enabled = draft.name.isNotBlank() && draft.code.isNotBlank(),
+                enabled = draft.code.isNotBlank(),
             ) { Text("Add") }
         },
         dismissButton = { TextButton({ onDraft(null) }) { Text("Cancel") } },
@@ -88,19 +88,19 @@ fun MyCodeSheet(code: String, onClose: () -> Unit) {
             Alignment.CenterHorizontally,
         ) {
             Text("My QR code", style = MaterialTheme.typography.titleMedium)
-            if (code.isNotEmpty()) QrCode(code, "QR code with my Nexus contact code", 300.dp)
+            if (code.isNotEmpty()) QrCode(inviteLink(code), "QR code that adds me on Nexus", 300.dp)
             Text(
-                "Your friend opens Chats, +, Scan QR code. Then you accept their request in Chats.",
+                "Your friend scans this with their camera or in Nexus. Once your phones meet, you accept their request in Chats.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton({
-                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Nexus code", code))
+                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Nexus invitation", inviteLink(code)))
                     // Newer versions say so themselves.
                     if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
-                }, enabled = code.isNotEmpty()) { Text("Copy") }
+                }, enabled = code.isNotEmpty()) { Text("Copy link") }
                 Button({
                     scope.launch {
                         try {

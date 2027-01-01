@@ -62,6 +62,20 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Invitations: from the page in docs/add, or straight from a browser. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="nexus" android:host="add" />
+            </intent-filter>
+            <!-- Not verified: that needs a file at the root of github.io, so most phones open the page, which opens Nexus. -->
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="wwwdjgamer07-oss.github.io" android:pathPrefix="/nexus/add" />
+            </intent-filter>
         </activity>
 
         <service

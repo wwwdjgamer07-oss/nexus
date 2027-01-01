@@ -1035,7 +1035,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_nexus_core_checksum_func_shards_needed() and 0xFFFF) != 20827) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_nexus_core_checksum_method_core_add_contact() and 0xFFFF) != 33745) {
+    if ((lib.uniffi_nexus_core_checksum_method_core_add_contact() and 0xFFFF) != 34834) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_core_chats() and 0xFFFF) != 59941) {
@@ -1622,6 +1622,7 @@ public interface CoreInterface {
     
     /**
      * Adds a trusted contact, or renames one, and returns the conversation ID.
+     * Without a name, it stays as it is, or is filled in once they meet.
      */
     fun `addContact`(`code`: kotlin.String, `name`: kotlin.String, `now`: kotlin.Long): kotlin.String
     
@@ -1833,6 +1834,7 @@ open class Core: Disposable, AutoCloseable, CoreInterface
     
     /**
      * Adds a trusted contact, or renames one, and returns the conversation ID.
+     * Without a name, it stays as it is, or is filled in once they meet.
      */
     @Throws(CoreException::class)override fun `addContact`(`code`: kotlin.String, `name`: kotlin.String, `now`: kotlin.Long): kotlin.String {
             return FfiConverterString.lift(

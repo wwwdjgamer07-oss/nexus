@@ -24,6 +24,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -60,6 +61,7 @@ import org.nexus.app.ui.DeviceBadge
 import org.nexus.app.ui.Glyph
 import org.nexus.app.ui.MeshOffNotice
 import org.nexus.app.ui.MeshSwitch
+import org.nexus.app.ui.Notice
 import org.nexus.app.ui.RoutePill
 import org.nexus.app.ui.ScreenTitle
 import org.nexus.app.ui.plainFieldColors
@@ -75,6 +77,8 @@ fun ChatsScreen(
     draft: ContactDraft?,
     onDraft: (ContactDraft?) -> Unit,
     onScan: () -> Unit,
+    copied: String?,
+    onCopied: () -> Unit,
     onOpen: (String) -> Unit,
 ) {
     val query by vm.query.collectAsStateWithLifecycle()
@@ -134,6 +138,17 @@ fun ChatsScreen(
             shape = RoundedCornerShape(24.dp),
             colors = plainFieldColors(),
         )
+        if (copied != null) Notice("Add this friend?", "You copied a Nexus friend code. Key ${keyPrefix(copied.removePrefix("nexus:"))}", Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp), R.drawable.ic_add) {
+            Row {
+                TextButton({
+                    scope.launch {
+                        val problem = vm.addContact(copied, "")
+                        if (problem == null) onCopied() else Toast.makeText(context, problem.replaceFirstChar(Char::uppercase), Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("Add friend") }
+                TextButton(onCopied) { Text("No thanks") }
+            }
+        }
         if (device.paused) ConservationBanner(device, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp))
         MeshOffNotice(mesh, { onMesh(true) }, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp))
         val requests by vm.chats.collectAsStateWithLifecycle()

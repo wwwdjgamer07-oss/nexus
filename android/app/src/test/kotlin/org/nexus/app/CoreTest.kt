@@ -66,8 +66,10 @@ import org.nexus.app.mesh.sameNetwork
 import org.nexus.app.share.GuestRoom
 import org.nexus.app.share.ShareServer
 import org.nexus.app.share.wifiQr
+import org.nexus.app.ui.chats.contactCodeIn
 import org.nexus.app.ui.chats.decodeQr
 import org.nexus.app.ui.chats.invitation
+import org.nexus.app.ui.chats.inviteLink
 import org.nexus.app.ui.chats.isStuck
 import org.nexus.app.ui.chats.photoSize
 import org.nexus.app.ui.chats.whatsAppLink
@@ -578,9 +580,15 @@ class CoreTest {
     }
 
     @Test
-    fun invitationsCarryTheLinkOnlyOnceThereIsOne() {
-        assertTrue("https://example.org/n.apk\nMy Nexus code: nexus:ab" in invitation("nexus:ab", "https://example.org/n.apk"))
-        assertFalse("http" in invitation("nexus:ab", ""))
+    fun invitationsWorkAsLinkAsTextAndAsPicture() = runBlocking {
+        val code = start().repo.contactCode()
+        val link = inviteLink(code)
+        assertEquals(link, photo(link, 4, true))
+        val query = "nexus://add?code=${code.replace(":", "%3A")}"
+        for (good in listOf(code, link, query, invitation(code), " $code\n", code.uppercase())) assertEquals(code, contactCodeIn(good))
+        for (bad in listOf("", "nexus:", link.dropLast(1), "${link}0", link.dropLast(2) + "zz", "https://example.com")) assertNull(bad, contactCodeIn(bad))
+        // The right length, but not a real key.
+        assertNull(contactCodeIn("nexus:" + "ab".repeat(128)))
     }
 
     @Test

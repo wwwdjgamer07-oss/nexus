@@ -1,8 +1,7 @@
 package org.nexus.app
 
 /**
- * Where people who get an invitation download Nexus. Every release needs a file with this name.
- * Set it only to an address that you control: whoever owns it decides what your friends install.
- * If empty, invitations leave it out.
+ * The page behind every invitation, `docs/add/index.html` on GitHub Pages. It opens Nexus, or offers the download.
+ * The code follows after `#`, which browsers never send to the server.
  */
-const val NEXUS_DOWNLOAD_URL = "https://github.com/wwwdjgamer07-oss/nexus/releases/latest/download/app-arm64-v8a-release.apk"
+const val NEXUS_ADD_URL = "https://wwwdjgamer07-oss.github.io/nexus/add/"

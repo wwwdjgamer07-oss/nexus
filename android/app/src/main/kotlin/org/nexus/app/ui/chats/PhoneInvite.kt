@@ -4,7 +4,10 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.net.Uri
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import androidx.activity.result.contract.ActivityResultContract
@@ -41,7 +44,8 @@ import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.nexus.app.NEXUS_DOWNLOAD_URL
+import org.nexus.app.NEXUS_ADD_URL
+import org.nexus.app.core.ffi.isContactCode
 import org.nexus.app.ui.qrSquares
 
 class PhoneContact(val name: String, val number: String)
@@ -60,25 +64,42 @@ fun Context.readPhoneContact(uri: Uri): PhoneContact? =
         PhoneContact(it.getString(0) ?: number, number)
     }
 
-fun invitation(code: String, download: String = NEXUS_DOWNLOAD_URL) = listOf(
-    "Let's chat on Nexus. It works without internet, from phone to phone.",
-    if (download.isEmpty()) "Next time we meet I can give you the app." else "Get the app: $download",
-    "My Nexus code: $code",
-).joinToString("\n")
+/** Works in the phone's camera, in any browser and in the scanner of Nexus. */
+fun inviteLink(code: String) = "$NEXUS_ADD_URL#$code"
+
+fun invitation(code: String) =
+    "Add me on NEXUS — chat offline with no internet! Scan this QR code or tap the link to get the app & add me as a friend:\n${inviteLink(code)}"
+
+/** 128 bytes in hex. */
+private val CODE = Regex("(?<![0-9a-fA-F])[0-9a-fA-F]{256}(?![0-9a-fA-F])")
+
+/** The contact code in a link, a message or by itself. Null if there is none, or a damaged one. */
+// In a link, the colon may be written as %3A, which ends in a hex digit.
+fun contactCodeIn(text: String) = CODE.find(text.replace("%3A", ":", ignoreCase = true))?.let { "nexus:${it.value.lowercase()}" }?.takeIf(::isContactCode)
 
 /** One picture of the user's public code, for the app it is shared with. Emptied whenever Nexus starts. */
 val Context.sharedQr get() = File(cacheDir, "shared_qr")
 
 private const val QR_CELL = 12
 
-/** The user's code as a picture, with [text]. */
+/** The user's invitation link as a picture that explains itself, with [text]. */
 suspend fun Context.inviteWithQr(code: String, text: String): Intent = withContext(Dispatchers.IO) {
-    val squares = qrSquares(code)
+    val squares = qrSquares(inviteLink(code))
     val size = squares.width * QR_CELL
     val pixels = IntArray(size * size) { if (squares[it % size / QR_CELL, it / size / QR_CELL]) Color.BLACK else Color.WHITE }
     // Always the same name, so old pictures never pile up.
     val file = File(sharedQr.apply { mkdirs() }, "nexus-qr.png")
-    val picture = Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
+    val caption = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.DEFAULT_BOLD
+        textSize = size / 16f
+    }
+    // Below the border of the code, so that it stays easy to scan.
+    val picture = Bitmap.createBitmap(size, size + size / 10, Bitmap.Config.ARGB_8888)
+    picture.eraseColor(Color.WHITE)
+    picture.setPixels(pixels, 0, size, 0, 0, size, size)
+    Canvas(picture).drawText("Scan to add me on NEXUS", size / 2f, size + size / 40f, caption)
     file.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
     Intent(Intent.ACTION_SEND)
         .setType("image/png")
@@ -102,8 +123,8 @@ private fun Context.openWhatsApp(intent: Intent): Boolean {
 
 /** Opens the SMS app with the text filled in; the user sends it. False if there is no such app. */
 private fun Context.composeSms(number: String, text: String) = try {
-    // Not every SMS app understands an encoded plus sign.
-    startActivity(Intent(Intent.ACTION_SENDTO, "smsto:${number.filter { it.isDigit() || it == '+' }}".toUri()).putExtra("sms_body", text))
+    // Not every SMS app understands an encoded plus sign. And a single long dash more than doubles the number of SMS.
+    startActivity(Intent(Intent.ACTION_SENDTO, "smsto:${number.filter { it.isDigit() || it == '+' }}".toUri()).putExtra("sms_body", text.replace('—', '-')))
     true
 } catch (_: ActivityNotFoundException) {
     false

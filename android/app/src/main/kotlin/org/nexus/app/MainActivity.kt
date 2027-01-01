@@ -1,6 +1,8 @@
 package org.nexus.app
 
 import android.Manifest
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Color
 import android.os.Build
@@ -36,6 +38,7 @@ import org.nexus.app.ui.MeshSwitch
 import org.nexus.app.ui.NexusApp
 import org.nexus.app.ui.calls.CallActions
 import org.nexus.app.ui.calls.showsVideo
+import org.nexus.app.ui.chats.contactCodeIn
 import org.nexus.app.ui.theme.NexusTheme
 
 private val NexusTheme.windowTheme
@@ -103,9 +106,37 @@ class MainActivity : ComponentActivity() {
         intent.removeExtra(ANSWER)
     }
 
+    private var invited by mutableStateOf<String?>(null)
+    private var copied by mutableStateOf<String?>(null)
+
+    /** An invitation link. Any app or page can open one, so the user always confirms. */
+    private fun inviteFrom(intent: Intent) {
+        val link = intent.data ?: return
+        // From the list of recent apps, Android repeats the old link.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        invited = contactCodeIn(link.toString())
+        if (invited == null) explain("This invitation link is damaged. Ask your friend to send it again.")
+    }
+
+    /** Once after installing: the download page may have put a friend's code there. Nothing else is kept. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Android shows the clipboard only to the app in front.
+        if (!hasFocus || prefs.getBoolean("clipboard_checked", false)) return
+        prefs.edit { putBoolean("clipboard_checked", true) }
+        val clipboard = getSystemService(ClipboardManager::class.java)
+        val about = clipboard.primaryClipDescription ?: return
+        val secret = Build.VERSION.SDK_INT >= 33 && about.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true
+        if (secret || !about.hasMimeType("text/*")) return
+        val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString() ?: return
+        // The link that opened the app is the same invitation.
+        if (invited == null && "nexus:" in text) copied = contactCodeIn(text)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         answerFrom(intent)
+        inviteFrom(intent)
     }
 
     private fun startMesh() {
@@ -152,6 +183,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         answerFrom(intent)
+        if (savedInstanceState == null) inviteFrom(intent)
         setContent {
             val call by calls.call.collectAsStateWithLifecycle()
             val video = call?.showsVideo == true
@@ -165,7 +197,7 @@ class MainActivity : ComponentActivity() {
                 if (Build.VERSION.SDK_INT >= 31) splashScreen.setSplashScreenTheme(theme.windowTheme)
             }
             NexusTheme(theme) {
-                NexusApp(core, app.gateway, deviceVm, mesh, ::switchMesh, call, { calls.media as? WebRtcMedia }, callActions, theme) {
+                NexusApp(core, app.gateway, deviceVm, mesh, ::switchMesh, call, { calls.media as? WebRtcMedia }, callActions, invited, { invited = null }, copied, { copied = null }, theme) {
                     theme = it
                     prefs.edit { putString("theme", it.name) }
                 }

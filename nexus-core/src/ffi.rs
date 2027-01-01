@@ -41,7 +41,7 @@ pub enum CoreError {
     WrongKey,
     #[error("this contact code is not valid")]
     InvalidContact,
-    #[error("a name needs 1 to 64 characters")]
+    #[error("a name can have up to 64 characters")]
     InvalidName,
     #[error("a message needs 1 to {MAX_TEXT} bytes")]
     InvalidMessage,
@@ -270,9 +270,10 @@ impl Core {
     }
 
     /// Adds a trusted contact, or renames one, and returns the conversation ID.
+    /// Without a name, it stays as it is, or is filled in once they meet.
     pub fn add_contact(&self, code: String, name: String, now: i64) -> Result<String> {
         let name = name.trim();
-        if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
+        if name.chars().count() > MAX_NAME_CHARS {
             return Err(CoreError::InvalidName);
         }
         let (id, x25519_public) = parse_contact(&code).ok_or(CoreError::InvalidContact)?;
@@ -280,6 +281,12 @@ impl Core {
             return Err(CoreError::InvalidContact);
         }
         let private = lock(&self.private);
+        let known = private.peer(&id)?.map(|p| p.display_name);
+        let name = match &known {
+            Some(known) if name.is_empty() => known,
+            None if name.is_empty() => friends::UNNAMED,
+            _ => name,
+        };
         let chat = self.befriend(&private, id, x25519_public, name, now)?;
         Ok(to_hex(&chat))
     }
@@ -574,9 +581,14 @@ mod tests {
         }
         assert!(is_contact_code(code.clone()) && !is_contact_code(swapped));
         assert!(matches!(
-            alice.add_contact(code, " ".into(), 0),
+            alice.add_contact(code.clone(), "x".repeat(65), 0),
             Err(CoreError::InvalidName)
         ));
+        // No name keeps the one there is.
+        alice.add_contact(code, " ".into(), 0).unwrap();
+        assert_eq!(alice.chats(0).unwrap()[0].name, "Bob");
+        bob.add_contact(alice.contact_code(), "".into(), 0).unwrap();
+        assert_eq!(bob.chats(0).unwrap()[0].name, "Nexus user");
         for bad in [" ".to_string(), "x".repeat(MAX_TEXT + 1)] {
             let result = alice.send_message(chat.clone(), bad, 0);
             assert!(matches!(result, Err(CoreError::InvalidMessage)));

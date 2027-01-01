@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Chat offline with no internet. Get the app and add your friend.">
+<meta property="og:title" content="Add me on NEXUS">
+<meta property="og:description" content="Chat offline with no internet. Get the app and add your friend.">
+<title>Add me on NEXUS</title>
+<style>
+:root { color-scheme: light dark; --bg: #f8fafc; --card: #fff; --text: #0f172a; --quiet: #475569; --main: #2563eb; --line: #cbd5e1 }
+@media (prefers-color-scheme: dark) { :root { --bg: #050509; --card: #11131c; --text: #f8fafc; --quiet: #a3aec2; --main: #5b5fe8; --line: #3a4157 } }
+* { box-sizing: border-box }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px; background: var(--bg); color: var(--text); font: 17px/1.5 system-ui, sans-serif }
+main { width: 100%; max-width: 420px; background: var(--card); border-radius: 20px; padding: 28px 24px }
+h1 { margin: 0 0 8px; font-size: 26px; line-height: 1.2 }
+p { margin: 0 0 16px; color: var(--quiet) }
+.button { display: block; width: 100%; min-height: 52px; margin: 0 0 12px; padding: 13px 16px; border: 2px solid var(--main); border-radius: 26px; background: var(--main); color: #fff; font: 600 17px/1.3 system-ui, sans-serif; text-align: center; text-decoration: none; cursor: pointer }
+.second { background: transparent; color: var(--text) }
+.button:focus-visible { outline: 3px solid var(--text); outline-offset: 2px }
+small { display: block; color: var(--quiet) }
+[hidden] { display: none !important }
+textarea { width: 100%; height: 96px; margin-bottom: 12px; font: 13px monospace }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Add me on NEXUS</h1>
+  <p id="intro">Chat offline with no internet, from phone to phone.</p>
+  <a class="button" href="https://github.com/wwwdjgamer07-oss/nexus/releases/latest/download/app-arm64-v8a-release.apk">1. Download NEXUS</a>
+  <button class="button second" id="copy" type="button" hidden>2. Copy Friend Code &amp; Open NEXUS</button>
+  <p id="status" role="status"></p>
+  <textarea id="manual" aria-label="Friend code" readonly hidden></textarea>
+  <small>For Android 8 or newer (arm64-v8a). Your phone may ask you to allow installing apps from the browser. This page has no trackers.</small>
+</main>
+<noscript><p>Turn on JavaScript to add your friend, or install NEXUS and scan the QR code inside the app.</p></noscript>
+<script>
+'use strict'
+const $ = id => document.getElementById(id)
+
+function read() {
+  let text = location.hash + ' ' + location.search
+  try { text = decodeURIComponent(text) } catch { /* a damaged link; the check below decides */ }
+  const found = /(?:^|[^0-9a-f])([0-9a-f]{256})(?![0-9a-f])/i.exec(text)
+  return found && 'nexus:' + found[1].toLowerCase()
+}
+
+function show() {
+  const code = read()
+  $('copy').hidden = !code
+  $('manual').hidden = true
+  if (!code) {
+    $('title').textContent = 'Get NEXUS'
+    $('status').textContent = location.hash || location.search ? 'This invitation link is damaged. Ask your friend to send it again.' : ''
+    return
+  }
+  const open = () => { location.href = 'nexus://add?code=' + encodeURIComponent(code) }
+  if (!/Android/i.test(navigator.userAgent)) {
+    $('intro').textContent = 'NEXUS is for Android phones. Open this link, or scan the QR code, on one.'
+  } else {
+    $('status').textContent = 'Already have NEXUS? It should open by itself. If not, tap button 2.'
+    open()
+  }
+  $('copy').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(code)
+      $('status').textContent = 'Friend code copied. If NEXUS did not open, install it: it offers to add your friend when you first open it.'
+    } catch {
+      $('manual').value = code
+      $('manual').hidden = false
+      $('manual').select()
+      $('status').textContent = 'Copy this code yourself, then add it in NEXUS under Chats, +, Add contact.'
+    }
+    open()
+  }
+}
+addEventListener('hashchange', show)
+// Opening Nexus sooner would interrupt loading this page.
+addEventListener('load', () => setTimeout(show))
+</script>
+</body>
+</html>

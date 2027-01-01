@@ -47,7 +47,6 @@ import org.nexus.app.core.CoreRepository
 import org.nexus.app.core.Device
 import org.nexus.app.core.DeviceViewModel
 import org.nexus.app.core.MeshViewModel
-import org.nexus.app.core.ffi.isContactCode
 import org.nexus.app.core.ffi.maxFileBytes
 import org.nexus.app.mesh.Gateway
 import org.nexus.app.mesh.granted
@@ -58,6 +57,7 @@ import org.nexus.app.ui.chats.ChatsScreen
 import org.nexus.app.ui.chats.ContactDraft
 import org.nexus.app.ui.chats.ConversationScreen
 import org.nexus.app.ui.chats.ScanScreen
+import org.nexus.app.ui.chats.contactCodeIn
 import org.nexus.app.ui.mesh.MeshScreen
 import org.nexus.app.ui.settings.SettingsScreen
 import org.nexus.app.ui.share.ShareScreen
@@ -81,6 +81,12 @@ fun NexusApp(
     call: Call?,
     media: () -> WebRtcMedia?,
     callActions: CallActions,
+    /** Code from a link that was opened, until [onInvited]. */
+    invited: String?,
+    onInvited: () -> Unit,
+    /** Code found in the clipboard after installing, until [onCopied]. */
+    copied: String?,
+    onCopied: () -> Unit,
     theme: NexusTheme,
     onTheme: (NexusTheme) -> Unit,
 ) {
@@ -106,6 +112,18 @@ fun NexusApp(
         if (granted) scanning = true
         else Toast.makeText(context, "Scanning needs the camera. Allow it for Nexus in the phone's settings, or paste the code.", Toast.LENGTH_LONG).show()
     }
+    // Null until storage is open.
+    val open = device != null
+    LaunchedEffect(invited, open) {
+        if (invited == null || !open) return@LaunchedEffect
+        scanning = false
+        sharing = false
+        openChat = null
+        tab = Tab.Chats
+        if (invited == chatsVm.contactCode()) Toast.makeText(context, "This is your own link. Send it to a friend.", Toast.LENGTH_LONG).show()
+        else draft = ContactDraft(code = invited)
+        onInvited()
+    }
     // A video call needs the camera itself.
     LaunchedEffect(call != null) { if (call != null) scanning = false }
 
@@ -122,14 +140,14 @@ fun NexusApp(
         val own by produceState("") { value = chatsVm.contactCode() }
         ScanScreen(
             problem = {
-                when {
-                    !isContactCode(it) -> "This is not a Nexus contact code."
-                    it.trim() == own -> "This is your own code. Scan the one on your friend's phone."
+                when (contactCodeIn(it)) {
+                    null -> "This is not a Nexus contact code."
+                    own -> "This is your own code. Scan the one on your friend's phone."
                     else -> null
                 }
             },
             onFound = {
-                draft = ContactDraft(draft?.name.orEmpty(), it)
+                draft = ContactDraft(draft?.name.orEmpty(), contactCodeIn(it).orEmpty())
                 scanning = false
             },
             onBack = { scanning = false },
@@ -161,7 +179,7 @@ fun NexusApp(
                 onCall = { video -> chat.peerId?.let { callActions.start(it, video) } },
             )
         } else {
-            device?.let { Tabs(core, gateway, mesh, onMesh, tab, { tab = it }, chats.count { c -> c.unread > 0 || c.request }, it, deviceVm, chatsVm, theme, onTheme, { sharing = true }, draft, { d -> draft = d }, { if (context.granted(Manifest.permission.CAMERA)) scanning = true else askCamera.launch(Manifest.permission.CAMERA) }) { c -> openChat = c } }
+            device?.let { Tabs(core, gateway, mesh, onMesh, tab, { tab = it }, chats.count { c -> c.unread > 0 || c.request }, it, deviceVm, chatsVm, theme, onTheme, { sharing = true }, draft, { d -> draft = d }, { if (context.granted(Manifest.permission.CAMERA)) scanning = true else askCamera.launch(Manifest.permission.CAMERA) }, copied, onCopied) { c -> openChat = c } }
         }
     }
     if (call != null) CallScreen(call, media, device?.paused == true, callActions)
@@ -185,6 +203,8 @@ private fun Tabs(
     draft: ContactDraft?,
     onDraft: (ContactDraft?) -> Unit,
     onScan: () -> Unit,
+    copied: String?,
+    onCopied: () -> Unit,
     onOpenChat: (String) -> Unit,
 ) {
     Scaffold(
@@ -210,7 +230,7 @@ private fun Tabs(
     ) { inner ->
         Box(Modifier.padding(inner).consumeWindowInsets(inner).imePadding()) {
             when (tab) {
-                Tab.Chats -> ChatsScreen(chatsVm, device, mesh, onMesh, onShare, draft, onDraft, onScan, onOpenChat)
+                Tab.Chats -> ChatsScreen(chatsVm, device, mesh, onMesh, onShare, draft, onDraft, onScan, copied, onCopied, onOpenChat)
                 Tab.Mesh -> MeshScreen(viewModel { MeshViewModel(core) }, gateway, device, mesh, onMesh)
                 Tab.Ai -> CommunityAiScreen(viewModel { CommunityAiViewModel(core) }, device)
                 Tab.Settings -> SettingsScreen(deviceVm, device, theme, onTheme, onShare)

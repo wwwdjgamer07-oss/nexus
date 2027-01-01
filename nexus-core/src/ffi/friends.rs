@@ -13,7 +13,7 @@ const MAX_REQUESTS: u32 = 20;
 const MAX_REQUEST_MESSAGES: u32 = 5;
 const MAX_REQUEST_TEXT: usize = 2_000;
 const MAX_MET: usize = 256;
-const UNNAMED: &str = "Nexus user";
+pub(super) const UNNAMED: &str = "Nexus user";
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct StrangerRecord {
