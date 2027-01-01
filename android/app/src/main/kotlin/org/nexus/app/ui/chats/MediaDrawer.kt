@@ -10,27 +10,37 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,13 +62,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.nexus.app.core.StickersViewModel
 import org.nexus.app.core.ffi.StickerRecord
-import java.io.IOException
+import org.nexus.app.ui.plainFieldColors
 
 /** Loads once per [key]. [onLoaded] gets null if it cannot be shown. */
 @Composable
@@ -89,7 +100,7 @@ fun StickerImage(key: String, description: String, modifier: Modifier, playing: 
 }
 
 /** Below the message field. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MediaDrawer(vm: StickersViewModel, onEmoji: (String) -> Unit, onSend: suspend (content: ByteArray, gif: Boolean) -> Unit, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
@@ -109,8 +120,10 @@ fun MediaDrawer(vm: StickersViewModel, onEmoji: (String) -> Unit, onSend: suspen
         }
     }
     LaunchedEffect(Unit) { vm.refresh() }
-    Column(Modifier.fillMaxWidth().height(320.dp)) {
-        PrimaryTabRow(tab) {
+    // Searching needs the keyboard as well, and small phones have little room left.
+    val typing = WindowInsets.isImeVisible
+    Column(Modifier.fillMaxWidth().height(if (typing) 200.dp else 360.dp)) {
+        if (!typing) PrimaryTabRow(tab) {
             listOf("Emoji", "Stickers", "GIFs").forEachIndexed { index, name -> Tab(tab == index, { tab = index; error = null }, text = { Text(name) }) }
         }
         error?.let { Text(it, Modifier.padding(12.dp, 4.dp), color = MaterialTheme.colorScheme.error) }
@@ -180,7 +193,7 @@ private fun StickerTab(vm: StickersViewModel, act: (suspend () -> Unit) -> Unit,
     photo?.let { StickerMaker(it, { content -> vm.save(content, gif = false, custom = true) }) { photo = null } }
     RemoveDialog(removing, { act { vm.remove(it.id) } }) { removing = null }
     val send = { sticker: StickerRecord -> act { onSend(vm.content(sticker.id), false) } }
-    LazyVerticalGrid(GridCells.Adaptive(84.dp), Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+    fun LazyGridScope.collection() {
         item(span = { GridItemSpan(maxLineSpan) }) { TextButton({ pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }) { Text("Make a sticker from a photo") } }
         val (custom, favorites) = all.filter { !it.gif }.partition { it.custom }
         if (custom.isNotEmpty()) heading("Your stickers")
@@ -193,6 +206,32 @@ private fun StickerTab(vm: StickersViewModel, act: (suspend () -> Unit) -> Unit,
             Image(picture, caption, Modifier.size(84.dp).padding(4.dp).clickable(onClickLabel = "Send", role = Role.Button) {
                 act { onSend(withContext(Dispatchers.Default) { starterSticker(emoji, caption).toSticker() }, false) }
             })
+        }
+        heading("OpenMoji")
+    }
+    var words by rememberSaveable { mutableStateOf("") }
+    var category by rememberSaveable { mutableStateOf<String?>(null) }
+    val pack by produceState(emptyList<OpenMoji>()) { value = OpenMojiPack.load(context) }
+    val found = remember(pack, words, category) { pack.matching(words, category) }
+    val grid = rememberLazyGridState()
+    TextField(
+        words, { words = it.take(40) }, Modifier.fillMaxWidth(),
+        placeholder = { Text("Search OpenMoji") }, singleLine = true, colors = plainFieldColors(),
+        trailingIcon = { if (words.isNotEmpty()) TextButton({ words = "" }) { Text("Clear") } },
+    )
+    LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(listOf(null) + OPENMOJI_CATEGORIES) { FilterChip(it == category, { category = it }, { Text(it ?: "All") }) }
+    }
+    LaunchedEffect(words, category) { grid.scrollToItem(0) }
+    LazyVerticalGrid(GridCells.Adaptive(84.dp), Modifier.fillMaxSize().padding(horizontal = 8.dp), grid) {
+        if (words.isBlank() && category == null) collection()
+        if (pack.isNotEmpty() && found.isEmpty()) heading("Nothing found. Tags are in English.")
+        items(found, key = { "openmoji " + it.id }, contentType = { "openmoji" }) { sticker ->
+            val picture by produceState(OpenMojiPack.cached(sticker), sticker.id) { value = OpenMojiPack.thumbnail(context, sticker) }
+            Box(
+                Modifier.size(84.dp).padding(4.dp).clickable(onClickLabel = "Send", role = Role.Button) { act { onSend(OpenMojiPack.content(context, sticker), false) } }
+                    .semantics { contentDescription = sticker.name },
+            ) { picture?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize()) } }
         }
     }
 }

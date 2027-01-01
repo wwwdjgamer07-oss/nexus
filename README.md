@@ -22,6 +22,7 @@ Running it costs $0: there is nothing to host.
 - **Files that arrive:** each file is split 4+2 with Reed-Solomon (SHARD), so any 4 of 6 pieces rebuild it.
 
 **Calls and Wi-Fi**
+- **Stickers and GIFs, offline:** more than 2,500 OpenMoji stickers, your own from photos, and GIFs from your gallery.
 - **Calls without a router:** voice and video between phones near each other. A call that starts over Bluetooth
   opens its own Wi-Fi link (Android 10 or newer) and closes it afterwards.
 - **Mesh Wi-Fi:** one tap opens a hotspot between friends for calls and large files. No internet needed.
@@ -69,3 +70,7 @@ Release builds are signed only if `android/keystore.properties` exists, with `st
 
 ## License
 [AGPL-3.0](LICENSE)
+
+All emojis designed by [OpenMoji](https://openmoji.org/) – the open-source emoji and icon project
+([source](https://github.com/hfg-gmuend/openmoji)). License: [CC BY-SA 4.0](licenses/OPENMOJI-CC-BY-SA-4.0.txt).
+The graphics in the app's sticker pack were resized and converted to WebP.

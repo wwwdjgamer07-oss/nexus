@@ -205,7 +205,10 @@ fun ConversationScreen(
     deleting?.let { id ->
         AlertDialog(
             onDismissRequest = { deleting = null },
-            title = { Text("Delete this ${if (chat.messages.any { it.id == id && it.file?.voiceMs != null }) "voice note" else "file"}?") },
+            title = {
+                val file = chat.messages.find { it.id == id }?.file
+                Text("Delete this ${if (file?.media != null) (if (file.media == Media.GIF) "GIF" else "sticker") else if (file?.voiceMs != null) "voice note" else "file"}?")
+            },
             text = { Text("It is deleted from this phone only.") },
             confirmButton = { TextButton({ deleting = null; remove(id) }) { Text("Delete") } },
             dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } },

@@ -22,9 +22,17 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.nexus.app.core.Device
@@ -99,7 +107,7 @@ fun SettingsScreen(vm: DeviceViewModel, relay: WorldRelay, device: Device, theme
             Text(
                 "Friends out of range get your texts through the public BitTorrent network, if they turn this on too. Texts are encrypted, and " +
                     "the place where they wait changes daily. Computers in that network see an internet address, like every website does: yours, or that of " +
-                    "the friend whose internet you use. Texts wait there for about 2 hours and are renewed while this phone is online. Files, photos and voice notes still need the mesh.",
+                    "the friend whose internet you use. Texts wait there for about 2 hours and are renewed while this phone is online. Files, photos, stickers and voice notes still need the mesh.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -151,5 +159,28 @@ fun SettingsScreen(vm: DeviceViewModel, relay: WorldRelay, device: Device, theme
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+
+        Section("About") {
+            val context = LocalContext.current
+            Text("NEXUS v${remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }}")
+            Linked("License: ", "AGPLv3" to "https://www.gnu.org/licenses/agpl-3.0.html")
+            Linked(
+                "All emojis designed by ", "OpenMoji" to "https://openmoji.org/", " – the open-source emoji and icon project. License: ",
+                "CC BY-SA 4.0" to "https://creativecommons.org/licenses/by-sa/4.0/", ". Resized and converted to WebP.",
+            )
+        }
     }
 }
+
+/** Text, and pairs of text and address. */
+@Composable
+private fun Linked(vararg parts: Any) = Text(
+    buildAnnotatedString {
+        for (part in parts) when (part) {
+            is Pair<*, *> -> withLink(LinkAnnotation.Url("${part.second}", TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)))) { append("${part.first}") }
+            else -> append("$part")
+        }
+    },
+    style = MaterialTheme.typography.bodyMedium,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+)

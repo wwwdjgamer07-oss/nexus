@@ -54,6 +54,7 @@ import org.nexus.app.core.Chat
 import org.nexus.app.core.ChatsViewModel
 import org.nexus.app.core.Device
 import org.nexus.app.core.Message
+import org.nexus.app.core.ffi.Media
 import org.nexus.app.core.keyPrefix
 import org.nexus.app.ui.Avatar
 import org.nexus.app.ui.ConservationBanner
@@ -232,4 +233,10 @@ private fun ChatRow(chat: Chat, modifier: Modifier, onClick: () -> Unit) {
     }
 }
 
-private fun Message.preview() = file?.run { voiceMs?.let { "Voice note, ${durationLabel(it.toInt())}" } ?: name } ?: text
+private fun Message.preview() = file?.run {
+    when (media) {
+        Media.STICKER -> "Sticker"
+        Media.GIF -> "GIF"
+        null -> voiceMs?.let { "Voice note, ${durationLabel(it.toInt())}" } ?: name
+    }
+} ?: text
