@@ -32,7 +32,7 @@ Running it costs $0: there is nothing to host.
 - **Mesh Wi-Fi:** one tap opens a hotspot between friends for calls and large files. No internet needed.
 
 **Getting people in**
-- **Invite link and QR code:** one code opens Nexus, or the download page if it is missing, and adds you as a friend.
+- **Invite link and QR code:** one code opens Nexus, or the download page if it is missing, and opens the chat with you. Your friend accepts there before anything is shared.
 - **Share offline:** a phone can open a hotspot where others chat in a browser and download the app.
 
 **Internet and battery**

@@ -65,6 +65,7 @@ import org.nexus.app.ui.Glyph
 import org.nexus.app.ui.MeshOffNotice
 import org.nexus.app.ui.MeshSwitch
 import org.nexus.app.ui.Notice
+import org.nexus.app.ui.Pill
 import org.nexus.app.ui.RoutePill
 import org.nexus.app.ui.ScreenTitle
 import org.nexus.app.ui.mesh.NameDialog
@@ -250,7 +251,7 @@ private fun ChatRow(chat: Chat, modifier: Modifier, onClick: () -> Unit) {
                     ) { Text(if (chat.unread > 99) "99+" else "${chat.unread}") }
                 }
             }
-            RoutePill(chat.route)
+            if (chat.pending) Pill("Pending", warn = true) else RoutePill(chat.route)
         }
     }
 }

@@ -13,6 +13,8 @@ use crate::db::{FriendRequest, Id, Peer, PrivateDb};
 /// Strangers can make identities for free, so what they may leave here is limited.
 // shortcut: once full, new requests are dropped until some are answered
 const MAX_REQUESTS: u32 = 20;
+/// A web page could open link after link.
+const MAX_INVITED: u32 = 20;
 const MAX_REQUEST_MESSAGES: u32 = 5;
 const MAX_REQUEST_TEXT: usize = 2_000;
 const MAX_MET: usize = 256;
@@ -46,7 +48,15 @@ impl Core {
 
     /// Adds the friend from an invitation and returns the conversation ID. `name` is what the link
     /// says; what they say themselves once they meet replaces it. A friend stays as they are.
-    pub fn add_invited(&self, code: String, name: String, now: i64) -> Result<String> {
+    /// Unless the user `confirmed` it in the app, they are not a friend yet: they get nothing from
+    /// us before [`Self::request_friend`].
+    pub fn add_invited(
+        &self,
+        code: String,
+        name: String,
+        confirmed: bool,
+        now: i64,
+    ) -> Result<String> {
         let (id, x25519_public) = parse_contact(&code).ok_or(CoreError::InvalidContact)?;
         if id == self.identity.peer_id() {
             return Err(CoreError::InvalidContact);
@@ -60,13 +70,34 @@ impl Core {
         }
         let name: String = clean_name(&name).chars().take(MAX_OWN_NAME_CHARS).collect();
         // Their request came from themselves; anyone could have changed the link.
-        let shown = match &known {
-            Some(asked) if asked.display_name != UNNAMED => &asked.display_name,
-            _ if name.is_empty() => UNNAMED,
-            _ => &name,
+        let shown = &match &known {
+            Some(asked) if asked.display_name != UNNAMED => asked.display_name.clone(),
+            _ if name.is_empty() => UNNAMED.into(),
+            _ => name,
         };
+        let state = private.friend_request(&id)?;
+        // Who was asked by the user already is no surprise.
+        let confirmed = confirmed || state == Some(FriendRequest::Sent);
+        if !confirmed
+            && state != Some(FriendRequest::Invited)
+            && private.count_requests(FriendRequest::Invited)? >= MAX_INVITED
+        {
+            return Err(CoreError::TooManyInvited);
+        }
         let chat = private.atomic(|| {
-            let chat = self.befriend(&private, id, x25519_public, shown, now)?;
+            let chat = if confirmed {
+                self.befriend(&private, id, x25519_public, shown, now)?
+            } else {
+                private.put_peer(&Peer {
+                    id,
+                    x25519_public,
+                    display_name: shown.clone(),
+                    trusted: false,
+                    last_seen_at: known.as_ref().and_then(|p| p.last_seen_at),
+                })?;
+                private.set_friend_request(&id, Some(FriendRequest::Invited))?;
+                open_chat(&private, &id, shown, now)?
+            };
             if shown != UNNAMED {
                 private.set_friend_name(&id, shown)?;
             }
@@ -96,11 +127,13 @@ impl Core {
         Ok(())
     }
 
-    /// Asks somebody who is or was nearby, or accepts if they asked first.
+    /// Asks somebody who is or was nearby, or accepts if they asked first or came from a link.
     pub fn request_friend(&self, peer_id: String, now: i64) -> Result<()> {
         let id = from_hex(&peer_id).ok_or(CoreError::NotNearby)?;
         let private = lock(&self.private);
-        if private.friend_request(&id)? == Some(FriendRequest::Received) {
+        if let Some(FriendRequest::Received | FriendRequest::Invited) =
+            private.friend_request(&id)?
+        {
             return self.accept(&private, id, now);
         }
         if !lock(&self.met).contains_key(&id) {
@@ -218,7 +251,21 @@ impl Core {
                 self.befriend(&private, id, x25519_public, shown, now)?;
             }
             Some(FriendRequest::Declined) => {}
-            None if private.received_requests()? >= MAX_REQUESTS => {}
+            // Still waits for the user, but now they said their name themselves.
+            Some(FriendRequest::Invited) => {
+                if !name.is_empty() {
+                    private.set_friend_name(&id, &name)?;
+                    private.put_peer(&Peer {
+                        id,
+                        x25519_public,
+                        display_name: name.clone(),
+                        trusted: false,
+                        last_seen_at: Some(now),
+                    })?;
+                    open_chat(&private, &id, &name, now)?;
+                }
+            }
+            None if private.count_requests(FriendRequest::Received)? >= MAX_REQUESTS => {}
             None | Some(FriendRequest::Received) => {
                 private.put_peer(&Peer {
                     id,

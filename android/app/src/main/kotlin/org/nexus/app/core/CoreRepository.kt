@@ -27,8 +27,8 @@ interface CoreRepository {
     /** [replyTo] is a message of the same chat. */
     suspend fun send(chatId: String, text: String, replyTo: String? = null)
 
-    /** From a link or a QR code, which may say a [name]. Returns the chat. */
-    suspend fun addInvited(code: String, name: String): String
+    /** From a link or a QR code, which may say a [name]. Stays [Chat.pending] unless the user [confirmed] it in the app. Returns the chat. */
+    suspend fun addInvited(code: String, name: String, confirmed: Boolean): String
 
     /** Empty goes back to what they call themselves. */
     suspend fun renameFriend(peerId: String, name: String)

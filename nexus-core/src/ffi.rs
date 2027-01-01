@@ -17,7 +17,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use zeroize::Zeroizing;
 
 use crate::crypto::{CryptoError, Envelope, Identity, PROOF, PeerId, verify_key_proof};
-use crate::db::{DbError, Delivery, Id, Message, Peer, PrivateDb, SharedCounts, SharedDb};
+use crate::db::{
+    DbError, Delivery, FriendRequest, Id, Message, Peer, PrivateDb, SharedCounts, SharedDb,
+};
 use crate::device::{DeviceLimits, DeviceProfile, PowerMode};
 use crate::routing::RoutingTable;
 use crate::shard::{ShardError, ShardedObject};
@@ -60,6 +62,8 @@ pub enum CoreError {
     UnknownMessage,
     #[error("conversation not found")]
     UnknownChat,
+    #[error("too many new contacts from links; accept or remove some first")]
+    TooManyInvited,
     #[error("the sender is not a contact")]
     UnknownSender,
     #[error("the envelope cannot be opened")]
@@ -116,6 +120,8 @@ pub struct ChatRecord {
     pub unread: u32,
     /// From somebody who is not a friend yet. Accept or decline before answering.
     pub request: bool,
+    /// Added by a link, and not confirmed yet. They get nothing from us until then.
+    pub pending: bool,
     /// The friend's own words.
     pub about: String,
     /// Changes with the friend's picture; see [`Core::avatar`].
@@ -343,9 +349,12 @@ impl Core {
         let allowed = private.privacy()?;
         let mut chats = Vec::new();
         for c in private.conversations()? {
-            let request = match &c.peer_id {
-                Some(peer) => !private.is_trusted(peer)?,
-                None => false,
+            let (request, pending) = match &c.peer_id {
+                Some(peer) if !private.is_trusted(peer)? => {
+                    let pending = private.friend_request(peer)? == Some(FriendRequest::Invited);
+                    (!pending, pending)
+                }
+                _ => (false, false),
             };
             let mut reactions = private.reactions(&c.id)?;
             let replies = private.replies(&c.id)?;
@@ -391,6 +400,7 @@ impl Core {
                 name: c.title,
                 unread: c.unread,
                 request,
+                pending,
                 about,
                 avatar_id: avatar.map(|id| to_hex(&id)),
                 pinned: pinned

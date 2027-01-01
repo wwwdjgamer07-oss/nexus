@@ -959,7 +959,7 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_nexus_core_fn_method_core_add_gateway_use(`ptr`: Long,`peerId`: RustBuffer.ByValue,`day`: Long,`bytes`: Int,uniffi_out_err: Pointer, 
     ): Long
-    external fun uniffi_nexus_core_fn_method_core_add_invited(`ptr`: Long,`code`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
+    external fun uniffi_nexus_core_fn_method_core_add_invited(`ptr`: Long,`code`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`confirmed`: Byte,`now`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_nexus_core_fn_method_core_decline_friend(`ptr`: Long,`peerId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
@@ -1264,7 +1264,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_nexus_core_checksum_method_core_add_gateway_use() and 0xFFFF) != 9208) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_nexus_core_checksum_method_core_add_invited() and 0xFFFF) != 17095) {
+    if ((lib.uniffi_nexus_core_checksum_method_core_add_invited() and 0xFFFF) != 39074) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_core_decline_friend() and 0xFFFF) != 59904) {
@@ -1279,7 +1279,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_nexus_core_checksum_method_core_rename_friend() and 0xFFFF) != 27543) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_nexus_core_checksum_method_core_request_friend() and 0xFFFF) != 3766) {
+    if ((lib.uniffi_nexus_core_checksum_method_core_request_friend() and 0xFFFF) != 19335) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_core_set_gateway() and 0xFFFF) != 40356) {
@@ -2009,8 +2009,10 @@ public interface CoreInterface {
     /**
      * Adds the friend from an invitation and returns the conversation ID. `name` is what the link
      * says; what they say themselves once they meet replaces it. A friend stays as they are.
+     * Unless the user `confirmed` it in the app, they are not a friend yet: they get nothing from
+     * us before [`Self::request_friend`].
      */
-    fun `addInvited`(`code`: kotlin.String, `name`: kotlin.String, `now`: kotlin.Long): kotlin.String
+    fun `addInvited`(`code`: kotlin.String, `name`: kotlin.String, `confirmed`: kotlin.Boolean, `now`: kotlin.Long): kotlin.String
     
     fun `declineFriend`(`peerId`: kotlin.String)
     
@@ -2030,7 +2032,7 @@ public interface CoreInterface {
     fun `renameFriend`(`peerId`: kotlin.String, `name`: kotlin.String, `now`: kotlin.Long)
     
     /**
-     * Asks somebody who is or was nearby, or accepts if they asked first.
+     * Asks somebody who is or was nearby, or accepts if they asked first or came from a link.
      */
     fun `requestFriend`(`peerId`: kotlin.String, `now`: kotlin.Long)
     
@@ -2635,8 +2637,10 @@ open class Core: Disposable, AutoCloseable, CoreInterface
     /**
      * Adds the friend from an invitation and returns the conversation ID. `name` is what the link
      * says; what they say themselves once they meet replaces it. A friend stays as they are.
+     * Unless the user `confirmed` it in the app, they are not a friend yet: they get nothing from
+     * us before [`Self::request_friend`].
      */
-    @Throws(CoreException::class)override fun `addInvited`(`code`: kotlin.String, `name`: kotlin.String, `now`: kotlin.Long): kotlin.String {
+    @Throws(CoreException::class)override fun `addInvited`(`code`: kotlin.String, `name`: kotlin.String, `confirmed`: kotlin.Boolean, `now`: kotlin.Long): kotlin.String {
             return FfiConverterString.lift(
     callWithHandle {
     uniffiRustCallWithError(CoreException) { _status ->
@@ -2645,6 +2649,7 @@ open class Core: Disposable, AutoCloseable, CoreInterface
         
         FfiConverterString.lower(`code`),
         FfiConverterString.lower(`name`),
+        FfiConverterBoolean.lower(`confirmed`),
         FfiConverterLong.lower(`now`),_status)
 }
     }
@@ -2722,7 +2727,7 @@ open class Core: Disposable, AutoCloseable, CoreInterface
 
     
     /**
-     * Asks somebody who is or was nearby, or accepts if they asked first.
+     * Asks somebody who is or was nearby, or accepts if they asked first or came from a link.
      */
     @Throws(CoreException::class)override fun `requestFriend`(`peerId`: kotlin.String, `now`: kotlin.Long)
         = 
@@ -4164,6 +4169,11 @@ data class ChatRecord (
     val `request`: kotlin.Boolean
     , 
     /**
+     * Added by a link, and not confirmed yet. They get nothing from us until then.
+     */
+    val `pending`: kotlin.Boolean
+    , 
+    /**
      * The friend's own words.
      */
     val `about`: kotlin.String
@@ -4215,6 +4225,7 @@ public object FfiConverterTypeChatRecord: FfiConverterRustBuffer<ChatRecord> {
             FfiConverterString.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalTypeMessageRecord.read(buf),
@@ -4231,6 +4242,7 @@ public object FfiConverterTypeChatRecord: FfiConverterRustBuffer<ChatRecord> {
             FfiConverterString.allocationSize(value.`name`) +
             FfiConverterUInt.allocationSize(value.`unread`) +
             FfiConverterBoolean.allocationSize(value.`request`) +
+            FfiConverterBoolean.allocationSize(value.`pending`) +
             FfiConverterString.allocationSize(value.`about`) +
             FfiConverterOptionalString.allocationSize(value.`avatarId`) +
             FfiConverterOptionalTypeMessageRecord.allocationSize(value.`pinned`) +
@@ -4246,6 +4258,7 @@ public object FfiConverterTypeChatRecord: FfiConverterRustBuffer<ChatRecord> {
             FfiConverterString.write(value.`name`, buf)
             FfiConverterUInt.write(value.`unread`, buf)
             FfiConverterBoolean.write(value.`request`, buf)
+            FfiConverterBoolean.write(value.`pending`, buf)
             FfiConverterString.write(value.`about`, buf)
             FfiConverterOptionalString.write(value.`avatarId`, buf)
             FfiConverterOptionalTypeMessageRecord.write(value.`pinned`, buf)
@@ -5559,6 +5572,8 @@ sealed class CoreException(message: String): kotlin.Exception(message) {
         
         class UnknownChat(message: String) : CoreException(message)
         
+        class TooManyInvited(message: String) : CoreException(message)
+        
         class UnknownSender(message: String) : CoreException(message)
         
         class InvalidEnvelope(message: String) : CoreException(message)
@@ -5613,22 +5628,23 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
             7 -> CoreException.InvalidAvatar(FfiConverterString.read(buf))
             8 -> CoreException.UnknownMessage(FfiConverterString.read(buf))
             9 -> CoreException.UnknownChat(FfiConverterString.read(buf))
-            10 -> CoreException.UnknownSender(FfiConverterString.read(buf))
-            11 -> CoreException.InvalidEnvelope(FfiConverterString.read(buf))
-            12 -> CoreException.Protocol(FfiConverterString.read(buf))
-            13 -> CoreException.Stalled(FfiConverterString.read(buf))
-            14 -> CoreException.NoCallLink(FfiConverterString.read(buf))
-            15 -> CoreException.NotNearby(FfiConverterString.read(buf))
-            16 -> CoreException.NoTunnel(FfiConverterString.read(buf))
-            17 -> CoreException.NoDht(FfiConverterString.read(buf))
-            18 -> CoreException.InvalidFile(FfiConverterString.read(buf))
-            19 -> CoreException.NoRoomForFile(FfiConverterString.read(buf))
-            20 -> CoreException.InvalidSticker(FfiConverterString.read(buf))
-            21 -> CoreException.TooManyStickers(FfiConverterString.read(buf))
-            22 -> CoreException.UnknownFile(FfiConverterString.read(buf))
-            23 -> CoreException.Shard(FfiConverterString.read(buf))
-            24 -> CoreException.Storage(FfiConverterString.read(buf))
-            25 -> CoreException.Crypto(FfiConverterString.read(buf))
+            10 -> CoreException.TooManyInvited(FfiConverterString.read(buf))
+            11 -> CoreException.UnknownSender(FfiConverterString.read(buf))
+            12 -> CoreException.InvalidEnvelope(FfiConverterString.read(buf))
+            13 -> CoreException.Protocol(FfiConverterString.read(buf))
+            14 -> CoreException.Stalled(FfiConverterString.read(buf))
+            15 -> CoreException.NoCallLink(FfiConverterString.read(buf))
+            16 -> CoreException.NotNearby(FfiConverterString.read(buf))
+            17 -> CoreException.NoTunnel(FfiConverterString.read(buf))
+            18 -> CoreException.NoDht(FfiConverterString.read(buf))
+            19 -> CoreException.InvalidFile(FfiConverterString.read(buf))
+            20 -> CoreException.NoRoomForFile(FfiConverterString.read(buf))
+            21 -> CoreException.InvalidSticker(FfiConverterString.read(buf))
+            22 -> CoreException.TooManyStickers(FfiConverterString.read(buf))
+            23 -> CoreException.UnknownFile(FfiConverterString.read(buf))
+            24 -> CoreException.Shard(FfiConverterString.read(buf))
+            25 -> CoreException.Storage(FfiConverterString.read(buf))
+            26 -> CoreException.Crypto(FfiConverterString.read(buf))
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
         
@@ -5676,68 +5692,72 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
                 buf.putInt(9)
                 Unit
             }
-            is CoreException.UnknownSender -> {
+            is CoreException.TooManyInvited -> {
                 buf.putInt(10)
                 Unit
             }
-            is CoreException.InvalidEnvelope -> {
+            is CoreException.UnknownSender -> {
                 buf.putInt(11)
                 Unit
             }
-            is CoreException.Protocol -> {
+            is CoreException.InvalidEnvelope -> {
                 buf.putInt(12)
                 Unit
             }
-            is CoreException.Stalled -> {
+            is CoreException.Protocol -> {
                 buf.putInt(13)
                 Unit
             }
-            is CoreException.NoCallLink -> {
+            is CoreException.Stalled -> {
                 buf.putInt(14)
                 Unit
             }
-            is CoreException.NotNearby -> {
+            is CoreException.NoCallLink -> {
                 buf.putInt(15)
                 Unit
             }
-            is CoreException.NoTunnel -> {
+            is CoreException.NotNearby -> {
                 buf.putInt(16)
                 Unit
             }
-            is CoreException.NoDht -> {
+            is CoreException.NoTunnel -> {
                 buf.putInt(17)
                 Unit
             }
-            is CoreException.InvalidFile -> {
+            is CoreException.NoDht -> {
                 buf.putInt(18)
                 Unit
             }
-            is CoreException.NoRoomForFile -> {
+            is CoreException.InvalidFile -> {
                 buf.putInt(19)
                 Unit
             }
-            is CoreException.InvalidSticker -> {
+            is CoreException.NoRoomForFile -> {
                 buf.putInt(20)
                 Unit
             }
-            is CoreException.TooManyStickers -> {
+            is CoreException.InvalidSticker -> {
                 buf.putInt(21)
                 Unit
             }
-            is CoreException.UnknownFile -> {
+            is CoreException.TooManyStickers -> {
                 buf.putInt(22)
                 Unit
             }
-            is CoreException.Shard -> {
+            is CoreException.UnknownFile -> {
                 buf.putInt(23)
                 Unit
             }
-            is CoreException.Storage -> {
+            is CoreException.Shard -> {
                 buf.putInt(24)
                 Unit
             }
-            is CoreException.Crypto -> {
+            is CoreException.Storage -> {
                 buf.putInt(25)
+                Unit
+            }
+            is CoreException.Crypto -> {
+                buf.putInt(26)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -5882,7 +5902,11 @@ enum class FriendRequest {
     /**
      * By us. They are not told, and cannot ask again.
      */
-    DECLINED;
+    DECLINED,
+    /**
+     * Added by a link from outside the app, which proves nothing. Waits for the user to confirm.
+     */
+    INVITED;
 
     
 

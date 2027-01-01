@@ -65,7 +65,7 @@ fun AddContactDialog(vm: ChatsViewModel, draft: ContactDraft, onDraft: (ContactD
                 {
                     scope.launch {
                         val pasted = inviteIn(draft.code)
-                        error = if (draft.name.isBlank() && pasted != null) vm.addInvited(pasted) {} else vm.addContact(pasted?.code ?: draft.code, draft.name)
+                        error = if (draft.name.isBlank() && pasted != null) vm.addInvited(pasted, confirmed = true) {} else vm.addContact(pasted?.code ?: draft.code, draft.name)
                         if (error == null) onDraft(null)
                     }
                 },

@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
     private var invited by mutableStateOf<ContactDraft?>(null)
     private var copied by mutableStateOf<ContactDraft?>(null)
 
-    /** An invitation link. It adds the friend without asking, as the user wants, so the chat then opens to show it. */
+    /** An invitation link. It opens the chat, where the user accepts before anything is shared. */
     private fun inviteFrom(intent: Intent) {
         val link = intent.data ?: return
         // From the list of recent apps, Android repeats the old link.

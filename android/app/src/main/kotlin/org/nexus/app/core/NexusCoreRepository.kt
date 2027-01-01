@@ -212,9 +212,9 @@ class NexusCoreRepository(
 
     override suspend fun addContact(code: String, name: String) = change { it.addContact(code, name, now()) }
 
-    override suspend fun addInvited(code: String, name: String): String {
+    override suspend fun addInvited(code: String, name: String, confirmed: Boolean): String {
         var chat = ""
-        change { chat = it.addInvited(code, name, now()) }
+        change { chat = it.addInvited(code, name, confirmed, now()) }
         outgoing.update { it + 1 }
         return chat
     }
@@ -351,7 +351,7 @@ private val Route.state
 private fun ChatRecord.toChat(route: Route, link: Neighbour?, presence: Presence?, privacy: Privacy?) = Chat(
     id, name, route, unread.toInt(),
     messages.map { it.toMessage() },
-    peerId, link?.radios.orEmpty().any { it != Radio.Ble }, request,
+    peerId, link?.radios.orEmpty().any { it != Radio.Ble }, request, pending,
     about, avatarId, pinned?.toMessage(), wallpaper.toInt(), keepHours.toInt(),
     // Who hides it does not see it either.
     presence?.online == true && privacy?.presence == true, presence?.typing == true && privacy?.typing == true, lastSeen,

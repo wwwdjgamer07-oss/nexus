@@ -56,6 +56,8 @@ data class Chat(
     val onWifi: Boolean,
     /** From somebody who is not a friend yet. */
     val request: Boolean = false,
+    /** Added by a link from outside. Nothing is shared or sent before the user accepts. */
+    val pending: Boolean = false,
     /** The friend's own words. */
     val about: String = "",
     /** Changes with the friend's picture. */

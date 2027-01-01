@@ -117,7 +117,7 @@ class ChatsViewModel(private val core: CoreRepository) : ViewModel() {
 
     suspend fun setName(name: String) = attempt { core.setOwnName(name) }
 
-    suspend fun addInvited(invite: ContactDraft, onAdded: (chatId: String) -> Unit) = attempt { onAdded(core.addInvited(invite.code, invite.name)) }
+    suspend fun addInvited(invite: ContactDraft, confirmed: Boolean, onAdded: (chatId: String) -> Unit) = attempt { onAdded(core.addInvited(invite.code, invite.name, confirmed)) }
 
     suspend fun rename(peerId: String, name: String) = attempt { core.renameFriend(peerId, name) }
 

@@ -229,9 +229,9 @@ private fun Discoverable(vm: MeshViewModel, strangers: List<Stranger>) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     when (stranger.request) {
                         FriendRequest.SENT -> OutlinedButton({}, enabled = false) { Text("Requested") }
-                        FriendRequest.RECEIVED -> {
+                        FriendRequest.RECEIVED, FriendRequest.INVITED -> {
                             Button({ scope.launch { error = vm.requestFriend(id) } }) { Text("Accept") }
-                            OutlinedButton({ scope.launch { error = vm.declineFriend(id) } }) { Text("Decline") }
+                            OutlinedButton({ scope.launch { error = vm.declineFriend(id) } }) { Text(if (stranger.request == FriendRequest.INVITED) "Remove" else "Decline") }
                         }
                         FriendRequest.DECLINED, null -> Button({
                             if (name.isNotEmpty()) scope.launch { error = vm.requestFriend(id) }

@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -105,6 +106,7 @@ import org.nexus.app.core.ffi.FileState
 import org.nexus.app.core.ffi.Media
 import org.nexus.app.core.ffi.StickerRecord
 import org.nexus.app.core.ffi.shardsNeeded
+import org.nexus.app.core.keyPrefix
 import org.nexus.app.mesh.RelayState
 import org.nexus.app.mesh.WorldRelay
 import org.nexus.app.mesh.askForBluetooth
@@ -315,12 +317,13 @@ fun ConversationScreen(
             Column {
                 TopAppBar(
                     title = {
-                        Row(Modifier.clickable(onClickLabel = "Chat info") { info = true }, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                        Row(Modifier.clickable(!chat.pending, onClickLabel = "Chat info") { info = true }, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                             ChatAvatar(chat, Modifier.size(40.dp))
                             Column {
                                 Text(chat.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    if (chat.peerId != null) Pill(
+                                    if (chat.pending) Pill("Pending", warn = true)
+                                    else if (chat.peerId != null) Pill(
                                         transportLabel(chat.route, chat.onWifi, relayState, failing),
                                         when (chat.route) {
                                             Route.Direct, Route.Relayed -> R.drawable.ic_mesh
@@ -339,7 +342,7 @@ fun ConversationScreen(
                     },
                     navigationIcon = { IconButton(onBack) { Glyph(R.drawable.ic_back, "Back", tint = MaterialTheme.colorScheme.onSurface) } },
                     actions = {
-                        if (chat.peerId != null) {
+                        if (chat.peerId != null && !chat.pending) {
                             val far = when {
                                 chat.onWifi -> null
                                 chat.route != Route.Direct -> "Calls need ${chat.name} nearby"
@@ -367,6 +370,13 @@ fun ConversationScreen(
             Surface {
                 Column(Modifier.navigationBarsPadding().imePadding()) {
                     error?.let { (title, text) -> Notice(title, text.replaceFirstChar(Char::uppercase), Modifier.padding(8.dp)) }
+                    if (chat.pending) {
+                        val peerId = chat.peerId.orEmpty()
+                        PendingBanner(chat.name, peerId, { act("Not accepted") { vm.acceptFriend(peerId) } }) {
+                            act("Not removed") { vm.declineFriend(peerId).also { problem -> if (problem == null) onBack() } }
+                        }
+                        return@Column
+                    }
                     if (chat.peerId != null && chat.route == Route.Queued && relayState == RelayState.Off) {
                         Row(Modifier.fillMaxWidth().background(palette.warnSurface).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -763,3 +773,17 @@ fun DeliveryTick(message: Message, tint: Color, read: Color) = when (message.del
     Delivery.FAILED -> Glyph(R.drawable.ic_close, "Not delivered", Modifier.size(14.dp), tint)
     Delivery.DELIVERED -> Glyph(R.drawable.ic_delivered, if (message.read) "Read" else "Delivered", Modifier.size(16.dp), if (message.read) read else tint)
 }
+
+/** Takes the place of the message field, so nothing can be sent before. */
+@Composable
+private fun PendingBanner(name: String, peerId: String, onAccept: () -> Unit, onRemove: () -> Unit) =
+    Notice(
+        "$name was added by a link",
+        "Anyone can make a link, so compare the key with them: ${keyPrefix(peerId)}. Until you accept, they cannot see your profile or online status, use your internet or call you.",
+        Modifier.padding(8.dp), R.drawable.ic_lock,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onAccept) { Text("Accept & Connect") }
+            TextButton(onRemove) { Text("Remove") }
+        }
+    }

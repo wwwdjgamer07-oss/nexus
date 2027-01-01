@@ -154,10 +154,10 @@ private fun Screens(
         else Toast.makeText(context, "Scanning needs the camera. Allow it for Nexus in the phone's settings, or paste the code.", Toast.LENGTH_LONG).show()
     }
     val scope = rememberCoroutineScope()
-    /** Straight to the chat, without a question. */
-    fun addInvited(invite: ContactDraft) {
+    /** Straight to the chat. Any page can open a link, so then the chat asks before anything is shared. */
+    fun addInvited(invite: ContactDraft, confirmed: Boolean) {
         scope.launch {
-            chatsVm.addInvited(invite) { openChat = it }?.let { Toast.makeText(context, it.replaceFirstChar(Char::uppercase), Toast.LENGTH_LONG).show() }
+            chatsVm.addInvited(invite, confirmed) { openChat = it }?.let { Toast.makeText(context, it.replaceFirstChar(Char::uppercase), Toast.LENGTH_LONG).show() }
         }
     }
     // Null until storage is open.
@@ -171,7 +171,7 @@ private fun Screens(
         draft = null
         tab = Tab.Chats
         if (invited.code == chatsVm.contactCode()) Toast.makeText(context, "This is your own link. Send it to a friend.", Toast.LENGTH_LONG).show()
-        else addInvited(invited)
+        else addInvited(invited, confirmed = false)
         onInvited()
     }
     // A video call needs the camera itself.
@@ -200,7 +200,7 @@ private fun Screens(
             onFound = {
                 draft = null
                 scanning = false
-                inviteIn(it)?.let(::addInvited)
+                inviteIn(it)?.let { invite -> addInvited(invite, confirmed = true) }
             },
             onBack = { scanning = false },
         )
@@ -236,11 +236,11 @@ private fun Screens(
                 onOpenFile = chatsVm::openFile,
                 onRemoveFile = chatsVm::removeFile,
                 stickers = viewModel { StickersViewModel(core) },
-                friends = chats.filter { it.peerId != null && !it.request },
+                friends = chats.filter { it.peerId != null && !it.request && !it.pending },
                 onCall = { video -> chat.peerId?.let { callActions.start(it, video) } },
             )
         } else {
-            device?.let { Tabs(core, gateway, relay, meshWifi, mesh, onMesh, tab, { tab = it }, chats.count { c -> c.unread > 0 || c.request }, it, deviceVm, chatsVm, theme, onTheme, { sharing = true }, { starred = true }, draft, { d -> draft = d }, { if (context.granted(Manifest.permission.CAMERA)) scanning = true else askCamera.launch(Manifest.permission.CAMERA) }, copied, onCopied, ::addInvited) { c -> openChat = c } }
+            device?.let { Tabs(core, gateway, relay, meshWifi, mesh, onMesh, tab, { tab = it }, chats.count { c -> c.unread > 0 || c.request }, it, deviceVm, chatsVm, theme, onTheme, { sharing = true }, { starred = true }, draft, { d -> draft = d }, { if (context.granted(Manifest.permission.CAMERA)) scanning = true else askCamera.launch(Manifest.permission.CAMERA) }, copied, onCopied, { invite -> addInvited(invite, confirmed = true) }) { c -> openChat = c } }
         }
     }
     if (call != null) CallScreen(call, chats.find { it.peerId == call.peerId }, media, device?.paused == true, callActions)

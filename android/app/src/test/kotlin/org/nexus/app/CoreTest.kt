@@ -944,6 +944,23 @@ class CoreTest {
         assertEquals(5, texts(alice).size)
     }
 
+    /** The core tests what the other side learns. */
+    @Test
+    fun aLinkFromOutsideWaitsForTheUser() = runBlocking<Unit> {
+        val (alice, bob) = start() to start()
+        bob.repo.addContact(alice.repo.contactCode(), "Alice")
+        val chat = alice.repo.addInvited(bob.repo.contactCode(), "Bob", confirmed = false)
+        connect(alice, bob)
+        alice.repo.mesh.until { it?.strangers?.singleOrNull()?.request == FriendRequest.INVITED }
+        val waiting = alice.repo.chats.value.single()
+        assertTrue(waiting.pending && !waiting.request && !waiting.online)
+        assertTrue(runCatching { alice.repo.send(chat, "too early") }.isFailure)
+        alice.repo.requestFriend(waiting.peerId!!)
+        alice.repo.send(chat, "hello")
+        assertFalse(alice.repo.chats.value.single().pending)
+        bob.repo.chats.until { it.single().messages.singleOrNull()?.text == "hello" }
+    }
+
     /** Nobody closes anything: the packets just stop arriving, as when somebody walks away from the Wi-Fi. */
     @Test
     fun theInternetTakesOverSecondsAfterAWifiLinkGoesSilent() = runBlocking<Unit> {
@@ -1002,9 +1019,9 @@ class CoreTest {
 
         bob.repo.setOwnName("Deepthan")
         alice.repo.setOwnName("Ann")
-        val chat = alice.repo.addInvited(code, "Deepthan")
+        val chat = alice.repo.addInvited(code, "Deepthan", confirmed = true)
         assertEquals(chat to "Deepthan", alice.repo.chats.value.single().let { it.id to it.name })
-        assertEquals(chat, alice.repo.addInvited(code, "Eve"))
+        assertEquals(chat, alice.repo.addInvited(code, "Eve", confirmed = true))
         connect(alice, bob)
         val request = bob.repo.chats.until { it.isNotEmpty() }.single()
         assertEquals("Ann is requesting", requestTitle(listOf(request.name)))

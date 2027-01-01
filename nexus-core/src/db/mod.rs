@@ -26,6 +26,7 @@ const PRIVATE_MIGRATIONS: &[&str] = &[
     include_str!("migrations/private_007.sql"),
     include_str!("migrations/private_008.sql"),
     include_str!("migrations/private_009.sql"),
+    include_str!("migrations/private_010.sql"),
 ];
 const SHARED_MIGRATIONS: &[&str] = &[
     include_str!("migrations/shared_001.sql"),
@@ -208,11 +209,14 @@ pub enum FriendRequest {
     Received,
     /// By us. They are not told, and cannot ask again.
     Declined,
+    /// Added by a link from outside the app, which proves nothing. Waits for the user to confirm.
+    Invited,
 }
 text_enum!(FriendRequest {
     Sent => "sent",
     Received => "received",
     Declined => "declined",
+    Invited => "invited",
 });
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -460,10 +464,10 @@ impl PrivateDb {
             .optional()?)
     }
 
-    pub fn received_requests(&self) -> Result<u32> {
+    pub fn count_requests(&self, state: FriendRequest) -> Result<u32> {
         Ok(self.conn.query_row(
-            "SELECT COUNT(*) FROM friend_requests WHERE state = 'received'",
-            [],
+            "SELECT COUNT(*) FROM friend_requests WHERE state = ?1",
+            [state],
             |r| r.get(0),
         )?)
     }
@@ -482,7 +486,8 @@ impl PrivateDb {
         Ok(())
     }
 
-    /// Deletes what a stranger sent and remembers the refusal. Never touches a friend.
+    /// Deletes what a stranger sent and remembers the refusal. Somebody from a link did not ask, so
+    /// nothing is held against them. Never touches a friend.
     pub fn decline_request(&self, id: &PeerId) -> Result<()> {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let received = tx.execute(
@@ -490,7 +495,11 @@ impl PrivateDb {
              WHERE peer_id = ?1 AND state = 'received'",
             [id],
         )?;
-        if received > 0 {
+        let invited = tx.execute(
+            "DELETE FROM friend_requests WHERE peer_id = ?1 AND state = 'invited'",
+            [id],
+        )?;
+        if received + invited > 0 {
             tx.execute("DELETE FROM conversations WHERE peer_id = ?1", [id])?;
             tx.execute("DELETE FROM peers WHERE id = ?1 AND trusted = 0", [id])?;
         }

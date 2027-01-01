@@ -638,14 +638,16 @@ pub(super) mod tests {
         b.set_own_name("Deepthan".into()).unwrap();
         assert!(b.set_own_name("x".repeat(33)).is_err());
         let to_b = a
-            .add_invited(b.contact_code(), " Deep\u{202e}than ".into(), 0)
+            .add_invited(b.contact_code(), " Deep\u{202e}than ".into(), true, 0)
             .unwrap();
         assert_eq!(chat(&a, 0).name, "Deepthan");
         // Opening the link again, or another one, changes nothing.
-        let again = a.add_invited(b.contact_code(), "Eve".into(), 0).unwrap();
+        let again = a
+            .add_invited(b.contact_code(), "Eve".into(), true, 0)
+            .unwrap();
         assert_eq!((again, chat(&a, 0).name.as_str()), (to_b, "Deepthan"));
         for own in [a.contact_code(), "nexus:00".into()] {
-            assert!(a.add_invited(own, String::new(), 0).is_err());
+            assert!(a.add_invited(own, String::new(), true, 0).is_err());
         }
 
         // The other side sees a request with a name, at once.
@@ -672,9 +674,10 @@ pub(super) mod tests {
 
         // Without a name, and for somebody who already asked: their own words win.
         let c = open(&dir("invite-c"));
-        c.add_invited(a.contact_code(), String::new(), 6).unwrap();
+        c.add_invited(a.contact_code(), String::new(), true, 6)
+            .unwrap();
         assert_eq!(chat(&c, 6).name, "Nexus user");
-        b.add_invited(a.contact_code(), "Mallory".into(), 6)
+        b.add_invited(a.contact_code(), "Mallory".into(), true, 6)
             .unwrap();
         assert_eq!(
             (chat(&b, 6).name.as_str(), chat(&b, 6).request),
@@ -692,5 +695,80 @@ pub(super) mod tests {
         assert_eq!((la.ping(), la.ping(), la.ping()), (1, 2, 3));
         run(&la, &lb, 2);
         assert_eq!(la.ping(), 1);
+    }
+
+    #[test]
+    fn a_link_from_outside_gives_nothing_away_until_the_user_confirms() {
+        let (a, b) = (open(&dir("pending-a")), open(&dir("pending-b")));
+        for core in [&a, &b] {
+            core.set_gateway(true);
+        }
+        b.set_own_name("Bob".into()).unwrap();
+        a.set_own_details("secret about".into(), None).unwrap();
+        b.add_contact(a.contact_code(), "Ann".into(), 0).unwrap();
+        let to_b = a
+            .add_invited(b.contact_code(), "Bobby".into(), false, 0)
+            .unwrap();
+        let state = |now| {
+            let c = chat(&a, now);
+            (c.name, c.pending, c.request)
+        };
+        assert_eq!(state(0), ("Bobby".into(), true, false));
+
+        // Even while connected, with everything allowed, and although they have us as a friend.
+        a.set_on_screen(true);
+        let (la, lb) = meet(&a, &b, 1);
+        run(&la, &lb, 2);
+        let (ida, idb) = (a.identity.peer_id(), b.identity.peer_id());
+        assert_eq!(state(2), ("Bob".into(), true, false));
+        assert_eq!(a.details_for(&idb).unwrap(), None);
+        assert_eq!(a.avatar_for(&idb).unwrap(), None);
+        assert_eq!(a.presence_for(&idb).unwrap(), None);
+        assert_eq!(
+            (chat(&b, 2).about.as_str(), chat(&b, 2).last_seen),
+            ("", None)
+        );
+        assert!(!a.introduction(&idb).unwrap().0);
+        assert!(a.send_message(to_b.clone(), "no".into(), 2).is_err());
+        // Opening the link again does not help, whatever it says.
+        let again = a
+            .add_invited(b.contact_code(), "X".into(), false, 2)
+            .unwrap();
+        assert_eq!(
+            (again, state(2)),
+            (to_b.clone(), ("Bob".into(), true, false))
+        );
+
+        a.request_friend(to_hex(&idb), 3).unwrap();
+        run(&la, &lb, 3);
+        assert_eq!(state(3), ("Bob".into(), false, false));
+        assert_eq!(chat(&b, 3).about, "secret about");
+        assert!(a.presence_for(&idb).unwrap().is_some());
+        a.send_message(to_b.clone(), "yes".into(), 3).unwrap();
+        // A friend stays one.
+        a.add_invited(b.contact_code(), "X".into(), false, 3)
+            .unwrap();
+        assert_eq!(state(3), ("Bob".into(), false, false));
+        b.decline_friend(to_hex(&ida)).unwrap();
+        assert_eq!(b.chats(3).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn links_cannot_flood_the_chats_and_can_be_removed() {
+        let a = open(&dir("flood"));
+        let others: Vec<_> = (0..21).map(|i| open(&dir(&format!("flood-{i}")))).collect();
+        let add = |i: usize, sure| a.add_invited(others[i].contact_code(), String::new(), sure, 0);
+        for i in 0..20 {
+            add(i, false).unwrap();
+        }
+        assert!(matches!(add(20, false), Err(CoreError::TooManyInvited)));
+        add(0, false).unwrap();
+        a.decline_friend(to_hex(&others[0].identity.peer_id()))
+            .unwrap();
+        assert_eq!(a.chats(0).unwrap().len(), 19);
+        add(20, false).unwrap();
+        // Nothing is held against somebody who was removed.
+        add(0, true).unwrap();
+        assert_eq!(a.chats(0).unwrap().iter().filter(|c| c.pending).count(), 20);
     }
 }
