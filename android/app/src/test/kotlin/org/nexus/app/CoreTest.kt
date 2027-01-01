@@ -51,6 +51,7 @@ import org.nexus.app.core.ffi.DeviceTier
 import org.nexus.app.core.ffi.FileState
 import org.nexus.app.core.ffi.FriendRequest
 import org.nexus.app.core.ffi.PowerMode
+import org.nexus.app.core.ffi.WifiOffer
 import org.nexus.app.core.ffi.isContactCode
 import org.nexus.app.core.searchChats
 import org.nexus.app.mesh.CallPath
@@ -391,16 +392,84 @@ class CoreTest {
         assertFalse(same("10.0.0.1", "fe80::1", 8))
     }
 
-    @Test
-    fun noCallsOverBluetooth() = runBlocking {
+    private suspend fun bluetoothFriends(vararg radios: Radio): Pair<Phone, Phone> {
         val (alice, bob) = start() to start()
         befriend(alice, bob)
         connect(alice, bob)
-        alice.repo.chats.until { it.single().route == Route.Direct }
-        assertFalse(alice.repo.chats.value.single().onWifi)
+        for (phone in listOf(alice, bob)) {
+            phone.mesh.directRadios = { radios.toSet() }
+            phone.repo.chats.until { it.single().route == Route.Direct }
+        }
+        return alice to bob
+    }
+
+    /** No router: Bluetooth carries the signals, and both phones bring up a Wi-Fi link for the call. */
+    @Test
+    fun callOverBluetoothOpensAWifiLink() = runBlocking {
+        for (answerFirst in listOf(true, false)) {
+            val (alice, bob) = bluetoothFriends(Radio.WifiDirect)
+            alice.dial()
+            val asked = bob.call.until { it?.direct != null }!!.direct!!
+            assertEquals(asked.copy(owner = true), alice.call.value!!.direct)
+            assertEquals(Radio.WifiDirect to false, asked.radio to asked.owner)
+            assertEquals("Ringing…\nConnecting over Wi-Fi Direct…", alice.call.value!!.status)
+            if (answerFirst) {
+                bob.calls.answer(false)
+                for (phone in listOf(alice, bob)) assertEquals("Connecting over Wi-Fi Direct…", phone.phase(CallPhase.Connecting).status)
+            }
+            connectWifi(bob, alice, Radio.WifiDirect)
+            for (phone in listOf(alice, bob)) phone.call.until { it!!.linked }
+            if (!answerFirst) bob.calls.answer(false)
+            for (phone in listOf(alice, bob)) phone.phase(CallPhase.Connecting)
+            until { alice.media!!.theirs == bob.media?.port && bob.media!!.theirs == alice.media!!.port }
+            for (phone in listOf(alice, bob)) {
+                phone.media!!.onState(MediaState.Connected)
+                phone.phase(CallPhase.Connected)
+            }
+            bob.calls.hangUp()
+            // Without a call there is nothing left that asks for the link.
+            for (phone in listOf(alice, bob)) phone.call.until { it == null }
+        }
+    }
+
+    @Test
+    fun friendsNearbyLearnAboutMeshWifi() = runBlocking<Unit> {
+        val (alice, bob) = bluetoothFriends()
+        val carol = start()
+        connect(alice, carol)
+        alice.repo.neighbours.until { it.size == 2 }
+        val offer = WifiOffer("AndroidShare_1234", "only-for-friends")
+        alice.mesh.ownWifi = offer
+        val id = bob.repo.chats.value.single().peerId!!
+        bob.mesh.wifiOffers.until { it == mapOf(id to offer) }
+        alice.mesh.ownWifi = null
+        bob.mesh.wifiOffers.until { it.isEmpty() }
+
+        // Somebody who comes later is told too, and forgets it after leaving.
+        alice.mesh.ownWifi = offer
+        val late = start()
+        late.repo.addContact(alice.repo.contactCode(), "Alice")
+        alice.repo.addContact(late.repo.contactCode(), "Late")
+        val pipe = connect(late, alice)
+        late.mesh.wifiOffers.until { it.values.singleOrNull() == offer }
+        pipe.close()
+        late.mesh.wifiOffers.until { it.isEmpty() }
+        assertTrue("a stranger must not get the password", carol.mesh.wifiOffers.value.isEmpty())
+    }
+
+    @Test
+    fun callWithoutACommonRadioSuggestsAVoiceNote() = runBlocking {
+        val (alice, bob) = bluetoothFriends(Radio.WifiDirect)
+        bob.mesh.directRadios = { setOf(Radio.WifiAware) }
         alice.dial()
-        assertEquals("No direct Wi-Fi link", alice.phase(CallPhase.Ended).ended)
-        assertNull(bob.call.value)
+        for (phone in listOf(alice, bob)) assertEquals("Direct call failed — send a voice note instead", phone.phase(CallPhase.Ended).ended)
+        // Declining works over Bluetooth too.
+        bob.mesh.directRadios = { setOf(Radio.WifiDirect) }
+        for (phone in listOf(alice, bob)) phone.call.until { it == null }
+        alice.dial()
+        bob.call.until { it?.direct != null }
+        bob.calls.hangUp()
+        assertEquals("Declined", alice.phase(CallPhase.Ended).ended)
     }
 
     @Test

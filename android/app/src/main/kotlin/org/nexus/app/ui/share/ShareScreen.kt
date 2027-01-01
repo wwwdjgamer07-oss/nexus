@@ -76,6 +76,8 @@ fun ShareScreen(saving: Boolean, onBack: () -> Unit) {
     val messages by sharing.room.messages.collectAsStateWithLifecycle()
     var wanted by remember { mutableStateOf(false) }
     var hotspot by remember { mutableStateOf<Hotspot>(Hotspot.Off) }
+    // Android allows one hotspot per app, so a running Mesh Wi-Fi is used here too.
+    val meshHotspot by app.meshWifi.hotspot.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
 
     LaunchedEffect(saving) { if (!saving) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { sharing.run() } }
@@ -138,7 +140,7 @@ fun ShareScreen(saving: Boolean, onBack: () -> Unit) {
         ) {
             item(key = "access") {
                 if (saving) Notice("Sharing is off while saving battery", "Charge the phone or let it cool down to share again.")
-                else Access(urls, hotspot, startHotspot, canDownload = sharing.apk != null)
+                else Access(urls, meshHotspot as? Hotspot.On ?: hotspot, startHotspot, canDownload = sharing.apk != null)
             }
             item(key = "about") {
                 Section("Guest chat") {

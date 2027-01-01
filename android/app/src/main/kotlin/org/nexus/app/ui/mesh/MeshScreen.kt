@@ -1,5 +1,6 @@
 package org.nexus.app.ui.mesh
 
+import android.os.Build
 import android.text.format.Formatter
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import org.nexus.app.R
+import org.nexus.app.core.Contact
 import org.nexus.app.core.Device
 import org.nexus.app.core.MeshViewModel
 import org.nexus.app.core.Neighbour
@@ -49,20 +51,24 @@ import org.nexus.app.core.ffi.FriendRequest
 import org.nexus.app.core.keyPrefix
 import org.nexus.app.mesh.GATEWAY_BYTES_PER_DAY
 import org.nexus.app.mesh.Gateway
+import org.nexus.app.mesh.MeshWifi
 import org.nexus.app.mesh.PROXY_PORT
 import org.nexus.app.mesh.askForBluetooth
 import org.nexus.app.mesh.askForWifi
+import org.nexus.app.share.Hotspot
+import org.nexus.app.share.wifiQr
 import org.nexus.app.ui.ConservationBanner
 import org.nexus.app.ui.DeviceBadge
 import org.nexus.app.ui.Fact
 import org.nexus.app.ui.MeshOffNotice
 import org.nexus.app.ui.MeshSwitch
 import org.nexus.app.ui.Pill
+import org.nexus.app.ui.QrCode
 import org.nexus.app.ui.ScreenTitle
 import org.nexus.app.ui.Section
 
 @Composable
-fun MeshScreen(vm: MeshViewModel, sharing: Gateway, device: Device, switch: MeshSwitch, onMesh: (Boolean) -> Unit) {
+fun MeshScreen(vm: MeshViewModel, sharing: Gateway, wifi: MeshWifi, device: Device, switch: MeshSwitch, onMesh: (Boolean) -> Unit) {
     val state by vm.mesh.collectAsStateWithLifecycle()
     val mesh = state ?: return
     val context = LocalContext.current
@@ -103,6 +109,7 @@ fun MeshScreen(vm: MeshViewModel, sharing: Gateway, device: Device, switch: Mesh
             }
         }
 
+        MeshWifiSection(wifi, mesh.contacts, device, switch)
         Section("Friends, ${mesh.contacts.count { it.link != null }} nearby") {
             if (mesh.contacts.isEmpty()) Text("Nobody yet. Add people below, or scan their code in Chats.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             mesh.contacts.sortedBy { it.link == null }.forEach {
@@ -118,6 +125,54 @@ fun MeshScreen(vm: MeshViewModel, sharing: Gateway, device: Device, switch: Mesh
             Fact(if (device.paused) "Background items, paused" else "Background items", "${mesh.queuedIntel}")
             Fact("Community documents", "${mesh.communityDocs}")
             Fact("Documents to verify", "${mesh.quarantinePending}")
+        }
+    }
+}
+
+/** One phone opens a network, friends nearby join it with one tap. */
+@Composable
+private fun MeshWifiSection(wifi: MeshWifi, friends: List<Contact>, device: Device, switch: MeshSwitch) {
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    val hotspot by wifi.hotspot.collectAsStateWithLifecycle()
+    val offers by wifi.offers.collectAsStateWithLifecycle()
+    val joining by wifi.joining.collectAsStateWithLifecycle()
+    val joined by wifi.joined.collectAsStateWithLifecycle()
+    val problem by wifi.problem.collectAsStateWithLifecycle()
+    val connected = friends.filter { it.link?.radios?.contains(Radio.Lan) == true }.map { it.name }
+    val people = if (connected.isEmpty()) "Nobody yet" else connected.joinToString()
+    Section("Mesh Wi-Fi") {
+        val own = hotspot
+        val target = joining
+        when {
+            own is Hotspot.On -> {
+                Fact("Network", own.ssid)
+                Fact("Friends connected", people)
+                Text("Friends nearby see a Join button here. Others with Nexus can scan this code with the phone's camera.", color = quiet)
+                QrCode(wifiQr(own.ssid, own.password), "QR code to join this Mesh Wi-Fi")
+                Button({ wifi.hosting.value = false }) { Text("Stop Mesh Wi-Fi") }
+            }
+            own is Hotspot.Starting -> Text("Starting…")
+            target != null -> {
+                Fact("Network", target.ssid)
+                Fact("Friends connected", if (joined == null) "Connecting…" else people)
+                OutlinedButton({ wifi.joining.value = null }) { Text("Leave") }
+            }
+            switch != MeshSwitch.On -> Text("Turn on the mesh to use it.", color = quiet)
+            device.paused -> Text("Off while saving battery.", color = quiet)
+            else -> {
+                offers.forEach { (id, offer) ->
+                    val name = friends.find { it.link?.peerId == id }?.name ?: return@forEach
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        Text("$name opened a Mesh Wi-Fi", Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                        if (Build.VERSION.SDK_INT >= 29) Button({ wifi.joining.value = offer }) { Text("Join") }
+                    }
+                    if (Build.VERSION.SDK_INT < 29) Text("Scan the code on their phone with your camera to join.", color = quiet)
+                }
+                (own as? Hotspot.Failed)?.let { Text("It did not start. ${it.reason}", color = MaterialTheme.colorScheme.error) }
+                problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Text("A fast network between phones, for calls and large files. No router or internet needed. It uses more battery.", color = quiet)
+                Button({ wifi.hosting.value = true }) { Text("Start Mesh Wi-Fi") }
+            }
         }
     }
 }

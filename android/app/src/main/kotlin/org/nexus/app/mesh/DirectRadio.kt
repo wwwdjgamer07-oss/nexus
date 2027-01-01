@@ -41,12 +41,13 @@ private val JOIN_TIMEOUT = 30.seconds
 
 /**
  * Wi-Fi Direct, for phones without Wi-Fi Aware. Phones announce a random token; the one with the
- * lowest token opens a group named after it, and the others join.
+ * lowest token opens a group named after it, and the others join. With a [call], it connects those
+ * two phones only.
  */
 // shortcut: a phone is in one group at a time, so separate groups only meet over Bluetooth
 @RequiresApi(29)
 @SuppressLint("MissingPermission") // MeshService starts this only with the permission granted.
-class DirectRadio(private val context: Context, private val mesh: Mesh) {
+class DirectRadio(private val context: Context, private val mesh: Mesh, private val call: DirectLink? = null) {
     private val manager: WifiP2pManager? = context.getSystemService(WifiP2pManager::class.java)
     private val token = newToken()
     private val seen = ConcurrentHashMap<String, Long>()
@@ -94,6 +95,16 @@ class DirectRadio(private val context: Context, private val mesh: Mesh) {
             }
             // A group left over from a crash would block a new one.
             ask { manager.removeGroup(channel, it) }
+            while (call != null) {
+                val config = callGroup(call.key)
+                if (group.value == null) {
+                    val asked = ask { if (call.owner) manager.createGroup(channel, config, it) else manager.connect(channel, config, it) }
+                    // The other phone may still be opening its group.
+                    val ready = asked && withTimeoutOrNull(JOIN_TIMEOUT / 2) { group.first { it != null } } != null
+                    if (!ready) ask { manager.cancelConnect(channel, it) }
+                }
+                delay(2.seconds)
+            }
             ask { manager.addLocalService(channel, WifiP2pDnsSdServiceInfo.newInstance("nexus", "_nexus._tcp", mapOf("t" to token)), it) }
             ask { manager.addServiceRequest(channel, WifiP2pDnsSdServiceRequest.newInstance(), it) }
             while (true) {
@@ -138,6 +149,13 @@ class DirectRadio(private val context: Context, private val mesh: Mesh) {
         .enablePersistentMode(false)
         .build()
 
+    /** Made for one call, so unlike the others it has a secret passphrase. */
+    private fun callGroup(key: String) = WifiP2pConfig.Builder()
+        .setNetworkName("DIRECT-nc-${key.take(16)}")
+        .setPassphrase(key.drop(16))
+        .enablePersistentMode(false)
+        .build()
+
     private suspend fun join(owner: InetAddress) {
         while (true) {
             // The host may need a moment to open its port.
@@ -151,7 +169,7 @@ class DirectRadio(private val context: Context, private val mesh: Mesh) {
                 }
                 mesh.serve(SocketPipe(socket, Radio.WifiDirect, initiator = true))
             }
-            delay(10.seconds)
+            delay(if (call != null) 1.seconds else 10.seconds)
         }
     }
 }

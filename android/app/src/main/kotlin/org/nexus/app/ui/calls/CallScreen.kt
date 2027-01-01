@@ -141,12 +141,7 @@ private fun Status(call: Call, color: Color) {
         }
         Text(DateUtils.formatElapsedTime((now - since).coerceAtLeast(0) / 1_000), color = color)
     } else {
-        val text = when (call.phase) {
-            CallPhase.Ringing -> if (call.video) "Incoming video call" else "Incoming voice call"
-            CallPhase.Ended -> call.ended ?: call.phase.label
-            else -> call.phase.label
-        }
-        Text(text, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = color, textAlign = TextAlign.Center)
+        Text(call.status, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = color, textAlign = TextAlign.Center)
     }
 }
 

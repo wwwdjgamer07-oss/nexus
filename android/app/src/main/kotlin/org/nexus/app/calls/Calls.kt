@@ -1,6 +1,9 @@
 package org.nexus.app.calls
 
 import android.util.Log
+import java.security.SecureRandom
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -11,18 +14,24 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.nexus.app.core.NexusCoreRepository
+import org.nexus.app.core.Radio
 import org.nexus.app.core.ffi.CallSignal
 import org.nexus.app.core.ffi.HangupReason
 import org.nexus.app.mesh.CallMessage
 import org.nexus.app.mesh.CallPath
+import org.nexus.app.mesh.DirectLink
 import org.nexus.app.mesh.Mesh
 import org.nexus.app.mesh.TAG
-import java.security.SecureRandom
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
 
 private val RING_TIMEOUT = 45.seconds
 private val CONNECT_TIMEOUT = 30.seconds
+
+/** Opening a direct link and joining it takes longer. */
+private val DIRECT_TIMEOUT = 45.seconds
+
+/** Then Wi-Fi Direct gets its turn. */
+private val AWARE_TIMEOUT = 15.seconds
+private const val NO_DIRECT_LINK = "Direct call failed — send a voice note instead"
 
 /** Phones on one network search for each other every 30 seconds. */
 private val RECONNECT_TIMEOUT = 60.seconds
@@ -50,10 +59,27 @@ data class Call(
     val camera: Boolean = false,
     val remoteCamera: Boolean = false,
     val connectedAt: Long? = null,
+    /** The other phone rings. Only known to the caller. */
+    val reached: Boolean = false,
+    /** Brought up for this call only. Gone together with the call. */
+    val direct: DirectLink? = null,
+    /** There is a Wi-Fi link that can carry the call. */
+    val linked: Boolean = false,
     /** Why it ended. */
     val ended: String? = null,
 ) {
     val active get() = phase != CallPhase.Ended
+
+    val status: String get() {
+        val linking = direct?.takeIf { !linked }?.let { "Connecting over ${it.radio.label}…" }
+        return when (phase) {
+            CallPhase.Ringing -> if (video) "Incoming video call" else "Incoming voice call"
+            CallPhase.Calling -> listOfNotNull(if (reached) "Ringing…" else phase.label, linking).joinToString("\n")
+            CallPhase.Connecting -> linking ?: phase.label
+            CallPhase.Ended -> ended ?: phase.label
+            else -> phase.label
+        }
+    }
 }
 
 enum class MediaState { Connected, Interrupted }
@@ -79,7 +105,8 @@ interface CallMedia {
 /**
  * One call at a time. The caller sends an offer, the other side answers, and each names its port on
  * the link. When the link changes, the caller moves over, names its new port and sends a new offer
- * for the same call; the other follows.
+ * for the same call; the other follows. Without a Wi-Fi link, the call is set up over Bluetooth, and
+ * the caller chooses a radio that both phones bring up for it.
  */
 class Calls(
     private val scope: CoroutineScope,
@@ -96,6 +123,13 @@ class Calls(
     @Volatile var media: CallMedia? = null
         private set
     private var path: CallPath? = null
+        set(value) {
+            field = value
+            update { copy(linked = value != null) }
+        }
+
+    /** Ours on [path]. */
+    private var port: Int? = null
     private var offer: String? = null
     private var peerPort: Int? = null
     private var timer: Job? = null
@@ -130,7 +164,9 @@ class Calls(
         _call.value = _call.value?.change()
     }
 
-    private fun send(signal: CallSignal) = path?.let { mesh.sendCall(it, signal) } ?: false
+    private fun send(signal: CallSignal) = _call.value?.let { mesh.sendCall(it.peerId, path, signal) } ?: false
+
+    private fun sendPort(id: Long) = port?.let { send(CallSignal.IceCandidate(id, it.toUShort())) } ?: true
 
     /** Ends the call if it is still in the same phase by then. */
     private fun expire(after: Duration, action: () -> Unit) {
@@ -150,12 +186,12 @@ class Calls(
         val name = nameOf(peerId) ?: return@act
         val id = SecureRandom().nextLong()
         _call.value = Call(id, peerId, name, incoming = false, video, CallPhase.Calling, speaker = video, remoteCamera = video)
-        val link = mesh.callPath(peerId) ?: return@act end("No direct Wi-Fi link", null)
-        path = link
+        if (mesh.pipe(peerId) == null) return@act end("$name is out of reach", null)
+        path = mesh.callPath(peerId)
         val media = newMedia(id)
-        val port = media.openPath(link)
+        port = path?.let(media::openPath)
         if (video) update { copy(camera = media.setCamera(true)) }
-        val sent = send(CallSignal.Offer(id, video, media.offer())) && send(CallSignal.IceCandidate(id, port.toUShort()))
+        val sent = send(CallSignal.Offer(id, video, media.offer())) && sendPort(id)
         if (sent) expire(RING_TIMEOUT) { end("No answer", HangupReason.HUNG_UP) } else end("Connection lost", null)
     }
 
@@ -163,19 +199,35 @@ class Calls(
 
     private suspend fun accept(camera: Boolean) {
         val call = _call.value?.takeIf { it.phase == CallPhase.Ringing } ?: return
-        val link = path ?: return
         val theirOffer = offer ?: return
         update { copy(phase = CallPhase.Connecting, speaker = video) }
         val media = newMedia(call.id)
-        val port = media.openPath(link)
+        port = path?.let(media::openPath)
         val on = camera && core.device.value?.paused != true && media.setCamera(true)
         update { copy(camera = on) }
         val answer = media.answer(theirOffer)
         peerPort?.let(media::setPeerPort)
         send(CallSignal.Answer(call.id, answer))
-        send(CallSignal.IceCandidate(call.id, port.toUShort()))
+        sendPort(call.id)
         send(CallSignal.Camera(call.id, on))
-        expire(CONNECT_TIMEOUT) { end("Could not connect", HangupReason.FAILED) }
+        expireConnecting()
+    }
+
+    private fun expireConnecting() = expire(if (path == null) DIRECT_TIMEOUT else CONNECT_TIMEOUT) {
+        end(if (path == null) NO_DIRECT_LINK else "Could not connect", HangupReason.FAILED)
+    }
+
+    /** The caller chooses, once it knows what the other phone can do. */
+    private fun openDirect(call: Call, radios: Set<Radio>) {
+        if (path != null) return
+        val radio = radios.minOrNull() ?: return end(NO_DIRECT_LINK, HangupReason.FAILED)
+        val key = ByteArray(16).also(SecureRandom()::nextBytes)
+        update { copy(direct = DirectLink(radio, key.toHexString(), owner = true)) }
+        send(CallSignal.Direct(call.id, radio == Radio.WifiAware, key))
+        if (radio == Radio.WifiAware && radios.size > 1) scope.launch {
+            delay(AWARE_TIMEOUT)
+            tasks.send { _call.value?.takeIf { it.id == call.id && it.active }?.let { openDirect(it, radios - radio) } }
+        }
     }
 
     fun hangUp() = act {
@@ -211,13 +263,16 @@ class Calls(
             is CallSignal.Answer -> if (signal.callId == call.id && !call.incoming) {
                 if (call.phase == CallPhase.Calling) {
                     update { copy(phase = CallPhase.Connecting) }
-                    expire(CONNECT_TIMEOUT) { end("Could not connect", HangupReason.FAILED) }
+                    expireConnecting()
+                    // The first one may have overtaken the offer, which can still be on its way over Bluetooth.
+                    sendPort(call.id)
                 }
                 media?.accept(signal.sdp)
             }
             is CallSignal.IceCandidate -> if (signal.callId == call.id) {
+                val link = message.path ?: return
                 peerPort = signal.port.toInt()
-                if (message.path !== path) moveTo(message.path)
+                if (link !== path) moveTo(link)
                 media?.setPeerPort(signal.port.toInt())
             }
             is CallSignal.Hangup -> if (signal.callId == call.id) {
@@ -226,13 +281,22 @@ class Calls(
                         HangupReason.DECLINED -> "Declined"
                         HangupReason.BUSY -> "${call.name} is on another call"
                         HangupReason.SAVING_BATTERY -> "${call.name}'s phone is saving battery. Try a voice call."
-                        HangupReason.FAILED -> "Call failed"
+                        HangupReason.FAILED -> if (path == null) NO_DIRECT_LINK else "Call failed"
                         HangupReason.HUNG_UP -> if (call.phase == CallPhase.Ringing) "Missed call" else "Call ended"
                     },
                     null,
                 )
             }
             is CallSignal.Camera -> if (signal.callId == call.id) update { copy(remoteCamera = signal.on) }
+            is CallSignal.Ringing -> if (signal.callId == call.id && !call.incoming && !call.reached) {
+                update { copy(reached = true) }
+                val theirs = setOfNotNull(Radio.WifiAware.takeIf { signal.aware }, Radio.WifiDirect.takeIf { signal.direct })
+                openDirect(call, mesh.directRadios() intersect theirs)
+            }
+            is CallSignal.Direct -> if (signal.callId == call.id && call.incoming && path == null) {
+                val radio = if (signal.aware) Radio.WifiAware else Radio.WifiDirect
+                update { copy(direct = DirectLink(radio, signal.key.toHexString(), owner = false)) }
+            }
             is CallSignal.Offer -> Unit
         }
     }
@@ -240,7 +304,7 @@ class Calls(
     private suspend fun onOffer(message: CallMessage, signal: CallSignal.Offer) {
         val current = _call.value?.takeIf { it.active }
         fun refuse(reason: HangupReason) {
-            mesh.sendCall(message.path, CallSignal.Hangup(signal.callId, reason))
+            mesh.sendCall(message.peerId, message.path, CallSignal.Hangup(signal.callId, reason))
         }
         // Both called each other at once: both phones keep the call with the lower ID.
         val crossed = current != null && current.peerId == message.peerId && current.phase == CallPhase.Calling
@@ -259,11 +323,13 @@ class Calls(
         }
         val name = nameOf(message.peerId) ?: return
         clear()
-        path = message.path
         offer = signal.sdp
         _call.value = Call(
             signal.callId, message.peerId, name, incoming = true, signal.video, CallPhase.Ringing, remoteCamera = signal.video,
         )
+        path = message.path ?: mesh.callPath(message.peerId)
+        val radios = mesh.directRadios()
+        send(CallSignal.Ringing(signal.callId, Radio.WifiAware in radios, Radio.WifiDirect in radios))
         if (crossed) accept(current.camera) else expire(RING_TIMEOUT) { end("Missed call", null) }
     }
 
@@ -293,8 +359,9 @@ class Calls(
     private fun moveTo(link: CallPath) {
         val call = _call.value ?: return
         path = link
-        val port = media?.openPath(link) ?: return
-        send(CallSignal.IceCandidate(call.id, port.toUShort()))
+        port = media?.openPath(link) ?: return
+        sendPort(call.id)
+        if (call.phase == CallPhase.Connecting) expireConnecting()
     }
 
     private fun nameOf(peerId: String) = core.chats.value.find { it.peerId == peerId }?.name
@@ -313,6 +380,7 @@ class Calls(
         val old = media
         media = null
         path = null
+        port = null
         offer = null
         peerPort = null
         old?.close()

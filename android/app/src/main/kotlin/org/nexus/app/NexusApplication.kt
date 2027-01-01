@@ -18,6 +18,7 @@ import org.nexus.app.core.openCore
 import org.nexus.app.mesh.Gateway
 import org.nexus.app.mesh.Internet
 import org.nexus.app.mesh.Mesh
+import org.nexus.app.mesh.MeshWifi
 import org.nexus.app.ui.chats.openedFiles
 import org.nexus.app.ui.chats.sharedQr
 
@@ -46,6 +47,8 @@ class NexusApplication : Application() {
 
     /** On while the share screen runs a hotspot. Most phones cannot do Wi-Fi Direct at the same time. */
     val hotspot = MutableStateFlow(false)
+
+    val meshWifi by lazy { MeshWifi(this, mesh) }
 
     val calls: Calls by lazy {
         Calls(scope, core, mesh) { onState ->

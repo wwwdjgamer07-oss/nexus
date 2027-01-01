@@ -10,19 +10,6 @@ import android.net.NetworkRequest
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeout
-import org.nexus.app.core.Radio
-import org.nexus.app.core.RadioState
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -30,8 +17,26 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
+import org.nexus.app.core.Radio
+import org.nexus.app.core.RadioState
 
 private const val SERVICE_TYPE = "_nexus._tcp"
+/** Where a phone with Mesh Wi-Fi waits for the others. It cannot announce itself on its own hotspot. */
+internal const val MESH_WIFI_PORT = 47_823
 private const val MAX_TRACKED = 64
 private val SEARCH = 10.seconds
 private val PAUSE = 20.seconds
@@ -40,19 +45,31 @@ private val PAUSE = 20.seconds
  * Phones on the same Wi-Fi network, with or without internet. They announce a random token by
  * DNS-SD; the one with the lower token connects.
  */
-class LanRadio(context: Context, private val mesh: Mesh) {
+class LanRadio(context: Context, private val mesh: Mesh, private val joined: Flow<LocalNetwork?>) {
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val nsd = context.getSystemService(NsdManager::class.java)
 
     /** Android looks up one service at a time. */
     private val resolving = Mutex()
 
-    suspend fun run() = connectivity.wifi().collectLatest { wifi ->
-        mesh.setState(Radio.Lan, if (wifi == null) RadioState.NoNetwork else RadioState.Searching)
-        if (wifi != null) session(wifi.first, wifi.second)
+    suspend fun run() = coroutineScope {
+        val sessions = HashMap<LocalNetwork, Job>()
+        combine(connectivity.wifi(), joined) { usual, joined -> setOfNotNull(joined, usual) }.collect { networks ->
+            mesh.setState(Radio.Lan, if (networks.isEmpty()) RadioState.NoNetwork else RadioState.Searching)
+            (sessions.keys - networks).forEach { sessions.remove(it)?.cancelAndJoin() }
+            for (network in networks - sessions.keys) sessions[network] = launch { session(network) }
+        }
     }
 
-    private suspend fun session(network: Network, own: LinkAddress) = coroutineScope {
+    private suspend fun session(local: LocalNetwork) = coroutineScope {
+        val (network, own, router) = local
+        // If this is the hotspot of a phone with Nexus, that phone is the router.
+        if (router != null) launch {
+            while (true) {
+                if (mesh.hasRoom(Radio.Lan)) attempt { connect(InetSocketAddress(router, MESH_WIFI_PORT), network) }
+                delay(PAUSE)
+            }
+        }
         val token = newToken()
         // Only on this network's address, not on mobile data.
         val server = ServerSocket(0, 8, own.address)
@@ -130,6 +147,10 @@ class LanRadio(context: Context, private val mesh: Mesh) {
 
     private suspend fun join(found: NsdServiceInfo, network: Network, own: LinkAddress) {
         val target = resolving.withLock { withTimeout(SEARCH) { resolve(found, own) } }
+        connect(target, network)
+    }
+
+    private suspend fun connect(target: InetSocketAddress, network: Network) {
         val socket = network.socketFactory.createSocket()
         try {
             socket.connect(target, 10_000)
@@ -161,15 +182,30 @@ class LanRadio(context: Context, private val mesh: Mesh) {
     }
 }
 
-/** The Wi-Fi network this phone has joined and its own address there, or null. */
+/** A Wi-Fi network and this phone's own address there. */
+data class LocalNetwork(val network: Network, val own: LinkAddress, val router: InetAddress?)
+
+/** Null without an IPv4 address. */
+internal fun localNetwork(network: Network, properties: LinkProperties): LocalNetwork? {
+    val own = properties.linkAddresses.firstOrNull { it.address is Inet4Address } ?: return null
+    val router = (if (Build.VERSION.SDK_INT >= 30) properties.dhcpServerAddress else null)
+        ?: properties.routes.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }?.gateway
+    return LocalNetwork(network, own, router?.takeIf { own.covers(it) && it != own.address })
+}
+
+/** The Wi-Fi network that this phone joined last, or null. */
 internal fun ConnectivityManager.wifi() = callbackFlow {
+    val known = LinkedHashMap<Network, LocalNetwork>()
     val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
-            trySend(properties.linkAddresses.firstOrNull { it.address is Inet4Address }?.let { network to it })
+            val now = localNetwork(network, properties)
+            if (now == null) known.remove(network) else known[network] = now
+            trySend(known.values.lastOrNull())
         }
 
         override fun onLost(network: Network) {
-            trySend(null)
+            known.remove(network)
+            trySend(known.values.lastOrNull())
         }
     }
     trySend(null)

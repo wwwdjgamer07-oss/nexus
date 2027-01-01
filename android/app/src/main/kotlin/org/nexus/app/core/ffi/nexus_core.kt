@@ -795,6 +795,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_nexus_core_checksum_method_link_send_tunnel(
     ): Int
+    external fun uniffi_nexus_core_checksum_method_link_send_wifi(
+    ): Int
     external fun uniffi_nexus_core_checksum_method_link_set_carries_messages(
     ): Int
     external fun uniffi_nexus_core_checksum_method_link_set_rssi(
@@ -836,7 +838,7 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_nexus_core_fn_method_core_mark_read(`ptr`: Long,`chatId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_nexus_core_fn_method_core_open_link(`ptr`: Long,`initiator`: Byte,`maxPacket`: Int,`directWifi`: Byte,uniffi_out_err: Pointer, 
+    external fun uniffi_nexus_core_fn_method_core_open_link(`ptr`: Long,`initiator`: Byte,`maxPacket`: Int,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_nexus_core_fn_method_core_send_message(`ptr`: Long,`chatId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
     ): Unit
@@ -882,6 +884,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_nexus_core_fn_method_link_send_tunnel(`ptr`: Long,`frame`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_nexus_core_fn_method_link_send_wifi(`ptr`: Long,`offer`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Byte
     external fun uniffi_nexus_core_fn_method_link_set_carries_messages(`ptr`: Long,`on`: Byte,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_nexus_core_fn_method_link_set_rssi(`ptr`: Long,`dbm`: Short,uniffi_out_err: Pointer, 
@@ -1047,7 +1051,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_nexus_core_checksum_method_core_mark_read() and 0xFFFF) != 18378) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_nexus_core_checksum_method_core_open_link() and 0xFFFF) != 64371) {
+    if ((lib.uniffi_nexus_core_checksum_method_core_open_link() and 0xFFFF) != 48031) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_core_send_message() and 0xFFFF) != 38992) {
@@ -1108,6 +1112,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_link_send_tunnel() and 0xFFFF) != 35939) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_link_send_wifi() and 0xFFFF) != 27826) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_link_set_carries_messages() and 0xFFFF) != 61676) {
@@ -1638,9 +1645,8 @@ public interface CoreInterface {
     /**
      * Starts a connection to a nearby device. `initiator` is the side that connected;
      * `max_packet` is the largest packet the radio can carry, at least 20 bytes.
-     * Calls work only with `direct_wifi`.
      */
-    fun `openLink`(`initiator`: kotlin.Boolean, `maxPacket`: kotlin.UInt, `directWifi`: kotlin.Boolean): Link
+    fun `openLink`(`initiator`: kotlin.Boolean, `maxPacket`: kotlin.UInt): Link
     
     /**
      * Saves the message, then seals and queues it. Once this returns, the message is safe:
@@ -1901,9 +1907,8 @@ open class Core: Disposable, AutoCloseable, CoreInterface
     /**
      * Starts a connection to a nearby device. `initiator` is the side that connected;
      * `max_packet` is the largest packet the radio can carry, at least 20 bytes.
-     * Calls work only with `direct_wifi`.
      */
-    @Throws(CoreException::class)override fun `openLink`(`initiator`: kotlin.Boolean, `maxPacket`: kotlin.UInt, `directWifi`: kotlin.Boolean): Link {
+    @Throws(CoreException::class)override fun `openLink`(`initiator`: kotlin.Boolean, `maxPacket`: kotlin.UInt): Link {
             return FfiConverterTypeLink.lift(
     callWithHandle {
     uniffiRustCallWithError(CoreException) { _status ->
@@ -1911,8 +1916,7 @@ open class Core: Disposable, AutoCloseable, CoreInterface
         it,
         
         FfiConverterBoolean.lower(`initiator`),
-        FfiConverterUInt.lower(`maxPacket`),
-        FfiConverterBoolean.lower(`directWifi`),_status)
+        FfiConverterUInt.lower(`maxPacket`),_status)
 }
     }
     )
@@ -2364,6 +2368,11 @@ public interface LinkInterface {
     fun `sendTunnel`(`frame`: TunnelFrame)
     
     /**
+     * Tells a friend about this phone's hotspot. False for anybody else, who must not get the password.
+     */
+    fun `sendWifi`(`offer`: WifiOffer): kotlin.Boolean
+    
+    /**
      * With two connections to one device, only the faster one should carry messages.
      */
     fun `setCarriesMessages`(`on`: kotlin.Boolean)
@@ -2571,6 +2580,24 @@ open class Link: Disposable, AutoCloseable, LinkInterface
 }
     }
     
+    
+
+    
+    /**
+     * Tells a friend about this phone's hotspot. False for anybody else, who must not get the password.
+     */
+    @Throws(CoreException::class)override fun `sendWifi`(`offer`: WifiOffer): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_link_send_wifi(
+        it,
+        
+        FfiConverterTypeWifiOffer.lower(`offer`),_status)
+}
+    }
+    )
+    }
     
 
     
@@ -2970,7 +2997,7 @@ data class LinkUpdate (
     val `changed`: kotlin.Boolean
     , 
     /**
-     * From a contact, over direct Wi-Fi.
+     * From a contact.
      */
     val `call`: CallSignal?
     , 
@@ -2978,6 +3005,11 @@ data class LinkUpdate (
      * To a gateway: only from a friend, and only while this phone shares its internet.
      */
     val `tunnel`: TunnelFrame?
+    , 
+    /**
+     * From a friend.
+     */
+    val `wifi`: WifiOffer?
     
 ){
     
@@ -2998,6 +3030,7 @@ public object FfiConverterTypeLinkUpdate: FfiConverterRustBuffer<LinkUpdate> {
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalTypeCallSignal.read(buf),
             FfiConverterOptionalTypeTunnelFrame.read(buf),
+            FfiConverterOptionalTypeWifiOffer.read(buf),
         )
     }
 
@@ -3005,7 +3038,8 @@ public object FfiConverterTypeLinkUpdate: FfiConverterRustBuffer<LinkUpdate> {
             FfiConverterOptionalString.allocationSize(value.`peerId`) +
             FfiConverterBoolean.allocationSize(value.`changed`) +
             FfiConverterOptionalTypeCallSignal.allocationSize(value.`call`) +
-            FfiConverterOptionalTypeTunnelFrame.allocationSize(value.`tunnel`)
+            FfiConverterOptionalTypeTunnelFrame.allocationSize(value.`tunnel`) +
+            FfiConverterOptionalTypeWifiOffer.allocationSize(value.`wifi`)
     )
 
     override fun write(value: LinkUpdate, buf: ByteBuffer) {
@@ -3013,6 +3047,7 @@ public object FfiConverterTypeLinkUpdate: FfiConverterRustBuffer<LinkUpdate> {
             FfiConverterBoolean.write(value.`changed`, buf)
             FfiConverterOptionalTypeCallSignal.write(value.`call`, buf)
             FfiConverterOptionalTypeTunnelFrame.write(value.`tunnel`, buf)
+            FfiConverterOptionalTypeWifiOffer.write(value.`wifi`, buf)
     }
 }
 
@@ -3343,7 +3378,52 @@ public object FfiConverterTypeTunnelFrame: FfiConverterRustBuffer<TunnelFrame> {
 
 
 /**
- * Sets up a call between two contacts. Only sent over a direct Wi-Fi link, never relayed.
+ * A hotspot without internet that a friend opened. Travels only inside the encrypted link.
+ */
+data class WifiOffer (
+    /**
+     * Empty once the hotspot is gone.
+     */
+    val `ssid`: kotlin.String
+    , 
+    val `password`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeWifiOffer: FfiConverterRustBuffer<WifiOffer> {
+    override fun read(buf: ByteBuffer): WifiOffer {
+        return WifiOffer(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: WifiOffer) = (
+            FfiConverterString.allocationSize(value.`ssid`) +
+            FfiConverterString.allocationSize(value.`password`)
+    )
+
+    override fun write(value: WifiOffer, buf: ByteBuffer) {
+            FfiConverterString.write(value.`ssid`, buf)
+            FfiConverterString.write(value.`password`, buf)
+    }
+}
+
+
+
+/**
+ * Sets up a call between two contacts. Sent over any direct link, never relayed.
+ * The call itself needs Wi-Fi.
  * The media keys are tied to the SDP, so the link's encryption vouches for them too.
  */
 sealed class CallSignal {
@@ -3402,6 +3482,28 @@ sealed class CallSignal {
         companion object
     }
     
+    data class Ringing(
+        val `callId`: kotlin.Long, 
+        val `aware`: kotlin.Boolean, 
+        val `direct`: kotlin.Boolean) : CallSignal()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Direct(
+        val `callId`: kotlin.Long, 
+        val `aware`: kotlin.Boolean, 
+        val `key`: kotlin.ByteArray) : CallSignal()
+        
+    {
+        
+
+        companion object
+    }
+    
 
     
 
@@ -3438,6 +3540,16 @@ public object FfiConverterTypeCallSignal : FfiConverterRustBuffer<CallSignal>{
             5 -> CallSignal.Camera(
                 FfiConverterLong.read(buf),
                 FfiConverterBoolean.read(buf),
+                )
+            6 -> CallSignal.Ringing(
+                FfiConverterLong.read(buf),
+                FfiConverterBoolean.read(buf),
+                FfiConverterBoolean.read(buf),
+                )
+            7 -> CallSignal.Direct(
+                FfiConverterLong.read(buf),
+                FfiConverterBoolean.read(buf),
+                FfiConverterByteArray.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
@@ -3485,6 +3597,24 @@ public object FfiConverterTypeCallSignal : FfiConverterRustBuffer<CallSignal>{
                 + FfiConverterBoolean.allocationSize(value.`on`)
             )
         }
+        is CallSignal.Ringing -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterLong.allocationSize(value.`callId`)
+                + FfiConverterBoolean.allocationSize(value.`aware`)
+                + FfiConverterBoolean.allocationSize(value.`direct`)
+            )
+        }
+        is CallSignal.Direct -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterLong.allocationSize(value.`callId`)
+                + FfiConverterBoolean.allocationSize(value.`aware`)
+                + FfiConverterByteArray.allocationSize(value.`key`)
+            )
+        }
     }
 
     override fun write(value: CallSignal, buf: ByteBuffer) {
@@ -3518,6 +3648,20 @@ public object FfiConverterTypeCallSignal : FfiConverterRustBuffer<CallSignal>{
                 buf.putInt(5)
                 FfiConverterLong.write(value.`callId`, buf)
                 FfiConverterBoolean.write(value.`on`, buf)
+                Unit
+            }
+            is CallSignal.Ringing -> {
+                buf.putInt(6)
+                FfiConverterLong.write(value.`callId`, buf)
+                FfiConverterBoolean.write(value.`aware`, buf)
+                FfiConverterBoolean.write(value.`direct`, buf)
+                Unit
+            }
+            is CallSignal.Direct -> {
+                buf.putInt(7)
+                FfiConverterLong.write(value.`callId`, buf)
+                FfiConverterBoolean.write(value.`aware`, buf)
+                FfiConverterByteArray.write(value.`key`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -4179,6 +4323,38 @@ public object FfiConverterOptionalTypeTunnelFrame: FfiConverterRustBuffer<Tunnel
         } else {
             buf.put(1)
             FfiConverterTypeTunnelFrame.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeWifiOffer: FfiConverterRustBuffer<WifiOffer?> {
+    override fun read(buf: ByteBuffer): WifiOffer? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeWifiOffer.read(buf)
+    }
+
+    override fun allocationSize(value: WifiOffer?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeWifiOffer.allocationSize(value)
+        }
+    }
+
+    override fun write(value: WifiOffer?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeWifiOffer.write(value, buf)
         }
     }
 }

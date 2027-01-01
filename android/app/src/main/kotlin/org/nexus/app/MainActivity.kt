@@ -197,7 +197,7 @@ class MainActivity : ComponentActivity() {
                 if (Build.VERSION.SDK_INT >= 31) splashScreen.setSplashScreenTheme(theme.windowTheme)
             }
             NexusTheme(theme) {
-                NexusApp(core, app.gateway, deviceVm, mesh, ::switchMesh, call, { calls.media as? WebRtcMedia }, callActions, invited, { invited = null }, copied, { copied = null }, theme) {
+                NexusApp(core, app.gateway, app.meshWifi, deviceVm, mesh, ::switchMesh, call, { calls.media as? WebRtcMedia }, callActions, invited, { invited = null }, copied, { copied = null }, theme) {
                     theme = it
                     prefs.edit { putString("theme", it.name) }
                 }

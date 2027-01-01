@@ -72,15 +72,22 @@ class MeshService : Service() {
         val mesh = app.mesh
         app.gateway // passes connections on even if the app was never opened since the restart
         app.callEffects // rings even if the app was never opened since the restart
-        val inCall = app.calls.call.map { it?.active == true }
         val saving = core.device.filterNotNull().map { it.paused }.distinctUntilChanged()
+        val wifi = app.meshWifi
+        mesh.directRadios = ::directRadios
+        scope.launch { wifi.run(saving) }
+        // Both would fight over the radio, and everybody should meet on the one network.
+        val onMeshWifi = combine(wifi.hosting, wifi.joining) { hosting, joining -> hosting || joining != null }
         scope.launch { keepRunning(mesh, Radio.Ble) { BleRadio(this@MeshService, mesh, saving).run() } }
         // Cheap enough to stay on in Conservation mode, so that voice calls remain possible.
-        scope.launch { keepRunning(mesh, Radio.Lan) { LanRadio(this@MeshService, mesh).run() } }
+        scope.launch { keepRunning(mesh, Radio.Lan) { LanRadio(this@MeshService, mesh, app.meshWifi.joined).run() } }
         scope.launch {
-            // Never pull the link out from under a call.
-            combine(saving, app.hotspot, inCall) { save, hotspot, call -> (save || hotspot) && !call }.distinctUntilChanged().collectLatest { on ->
-                if (!on) runWifi(mesh)
+            // Never pull the link out from under a call. One that has just ended still says so to the other phone.
+            combine(saving, app.hotspot, app.calls.call, onMeshWifi) { save, hotspot, call, meshWifi ->
+                (meshWifi || (save || hotspot) && call == null) to call?.direct?.takeIf { it.radio == Radio.WifiDirect }
+            }.distinctUntilChanged().collectLatest { (paused, call) ->
+                if (call != null) runCallLink(mesh, call)
+                else if (!paused) runWifi(mesh)
                 else listOf(Radio.WifiAware, Radio.WifiDirect).forEach { mesh.setState(it, RadioState.Paused) }
             }
         }
@@ -89,6 +96,23 @@ class MeshService : Service() {
                 getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(it))
             }
         }
+    }
+
+    /** What [runWifi] and [runCallLink] could use right now. */
+    private fun directRadios(): Set<Radio> {
+        if (Build.VERSION.SDK_INT < 29 || !granted(wifiPermission) || !wifiOn()) return emptySet()
+        val wifi = (application as NexusApplication).meshWifi
+        val aware = !wifi.hosting.value && wifi.joining.value == null &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_AWARE) && getSystemService(WifiAwareManager::class.java)?.isAvailable == true
+        val direct = packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_DIRECT)
+        return setOfNotNull(Radio.WifiAware.takeIf { aware }, Radio.WifiDirect.takeIf { direct })
+    }
+
+    /** One phone may have Wi-Fi Aware and the other not, so for a call Wi-Fi Direct replaces it. */
+    private suspend fun runCallLink(mesh: Mesh, call: DirectLink) {
+        if (Build.VERSION.SDK_INT < 29) return
+        mesh.setState(Radio.WifiAware, RadioState.Paused)
+        keepRunning(mesh, Radio.WifiDirect) { DirectRadio(this, mesh, call).run() }
     }
 
     /** Wi-Fi Aware where the phone has it and it is free, otherwise Wi-Fi Direct. */
@@ -142,6 +166,7 @@ class MeshService : Service() {
     override fun onDestroy() {
         scope.cancel()
         val core = (application as NexusApplication).core
+        (application as NexusApplication).mesh.directRadios = { emptySet() }
         core.radios.value = emptyMap()
         super.onDestroy()
     }

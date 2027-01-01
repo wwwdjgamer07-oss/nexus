@@ -114,9 +114,9 @@ class NexusCoreRepository(
     override suspend fun removeFile(messageId: String) = change { it.removeFile(messageId) }
 
     /** Waits until storage is open. The caller closes the link. */
-    suspend fun openLink(initiator: Boolean, maxPacket: Int, directWifi: Boolean): Link {
+    suspend fun openLink(initiator: Boolean, maxPacket: Int): Link {
         device.first { it != null }
-        return withContext(dispatcher) { opened().openLink(initiator, maxPacket.toUInt(), directWifi) }
+        return withContext(dispatcher) { opened().openLink(initiator, maxPacket.toUInt()) }
     }
 
     /** Messages or routes came in over the mesh. */

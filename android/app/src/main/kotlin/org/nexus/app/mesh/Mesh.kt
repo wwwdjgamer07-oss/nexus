@@ -2,6 +2,10 @@ package org.nexus.app.mesh
 
 import android.net.Network
 import android.util.Log
+import java.io.IOException
+import java.net.InetAddress
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelChildren
@@ -24,10 +28,7 @@ import org.nexus.app.core.ffi.CallSignal
 import org.nexus.app.core.ffi.CoreException
 import org.nexus.app.core.ffi.Link
 import org.nexus.app.core.ffi.TunnelFrame
-import java.io.IOException
-import java.net.InetAddress
-import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
+import org.nexus.app.core.ffi.WifiOffer
 
 const val TAG = "NexusMesh"
 
@@ -39,10 +40,16 @@ private val TICK = 30.seconds
 /** Peers say hello every 5 minutes, so two missed ones mean the link is dead. */
 private val IDLE_TIMEOUT = 11.minutes
 
+private val NO_WIFI = WifiOffer("", "")
+
 /** Where call media can go: the two ends of one Wi-Fi link. [network] is null if the usual route is right. */
 class CallPath(val network: Network?, val local: InetAddress, val remote: InetAddress)
 
-class CallMessage(val peerId: String, val signal: CallSignal, val path: CallPath)
+/** [path] is null over Bluetooth. */
+class CallMessage(val peerId: String, val signal: CallSignal, val path: CallPath?)
+
+/** A connection that two phones agreed on for one call. [key] names and protects its Wi-Fi Direct group. */
+data class DirectLink(val radio: Radio, val key: String, val owner: Boolean)
 
 class TunnelMessage(val peerId: String, val pipe: Pipe, val frame: TunnelFrame)
 
@@ -67,6 +74,8 @@ interface Pipe {
 /** Runs every connection, whichever radio it came from. The protocol itself is in Rust. */
 class Mesh(private val core: NexusCoreRepository) {
     private class Entry(val link: Link, val peerId: String, val pipe: Pipe, val wake: Channel<Unit>, var relaysFor: Set<String> = emptySet()) {
+        /** The hotspot that the other side knows about. */
+        var toldWifi = NO_WIFI
         val radio get() = pipe.radio
         val callPath get() = pipe.callPath
     }
@@ -114,17 +123,53 @@ class Mesh(private val core: NexusCoreRepository) {
         true
     }
 
-    /** False if the link is gone. */
-    fun sendCall(path: CallPath, signal: CallSignal): Boolean = synchronized(entries) {
-        val entry = entries.find { it.callPath === path } ?: return false
-        try {
-            entry.link.sendCall(signal)
-        } catch (e: CoreException) {
-            Log.w(TAG, "Call signal not sent: ${e.message}")
-            return false
+    /** Hotspots of friends nearby, by their ID. */
+    val wifiOffers = MutableStateFlow<Map<String, WifiOffer>>(emptyMap())
+
+    /** This phone's own hotspot. Friends are told, now and when they come into range. */
+    var ownWifi: WifiOffer? = null
+        set(value) = synchronized(entries) {
+            field = value
+            entries.forEach(::tellWifi)
         }
-        core.outgoing.update { it + 1 }
-        true
+
+    private fun tellWifi(entry: Entry): Unit = synchronized(entries) {
+        val offer = ownWifi ?: NO_WIFI
+        if (entry.toldWifi == offer) return
+        try {
+            // Strangers are not told. They may become friends later.
+            if (entry.link.sendWifi(offer)) entry.toldWifi = offer
+        } catch (e: CoreException) {
+            Log.w(TAG, "Hotspot not announced: ${e.message}")
+        }
+        entry.wake.trySend(Unit)
+    }
+
+    /** Radios that could connect to one phone for a call, as far as this phone is concerned. Empty while the mesh is off. */
+    @Volatile var directRadios: () -> Set<Radio> = { emptySet() }
+
+    /** Over [path] if it is open, else over any other link. False if there is none. */
+    fun sendCall(peerId: String, path: CallPath?, signal: CallSignal): Boolean = synchronized(entries) {
+        val links = entries.filter { it.peerId == peerId }
+        val onPath = links.filter { path != null && it.callPath === path }
+        val chosen = when (signal) {
+            // A port belongs to one link.
+            is CallSignal.IceCandidate -> onPath
+            // The link made for the call ends with it, so this goes everywhere.
+            is CallSignal.Hangup -> links
+            else -> onPath.ifEmpty { listOfNotNull(links.minByOrNull { it.radio }) }
+        }
+        val sent = chosen.count {
+            try {
+                it.link.sendCall(signal)
+                true
+            } catch (e: CoreException) {
+                Log.w(TAG, "Call signal not sent: ${e.message}")
+                false
+            }
+        }
+        if (sent > 0) core.outgoing.update { it + 1 }
+        sent > 0
     }
 
     fun setState(radio: Radio, state: RadioState) = core.radios.update { it + (radio to state) }
@@ -134,7 +179,7 @@ class Mesh(private val core: NexusCoreRepository) {
         var link: Link? = null
         running.update { it + (pipe.radio to (it[pipe.radio] ?: 0) + 1) }
         try {
-            link = core.openLink(pipe.initiator, pipe.maxPacket, pipe.callPath != null)
+            link = core.openLink(pipe.initiator, pipe.maxPacket)
             withContext(Dispatchers.IO) { exchange(pipe, link, onPeer) }
         } catch (e: CancellationException) {
             throw e
@@ -143,7 +188,10 @@ class Mesh(private val core: NexusCoreRepository) {
             Log.i(TAG, "${pipe.radio} link ended: ${e.message ?: e}")
         } finally {
             running.update { it + (pipe.radio to it.getValue(pipe.radio) - 1) }
-            if (link != null) synchronized(entries) { entries.removeAll { it.link === link } }
+            if (link != null) synchronized(entries) {
+                entries.removeAll { it.link === link }
+                wifiOffers.update { offers -> offers.filterKeys { id -> entries.any { it.peerId == id } } }
+            }
             publish()
             linkChanges.update { it + 1 }
             pipe.close()
@@ -182,11 +230,13 @@ class Mesh(private val core: NexusCoreRepository) {
                 if (!add(Entry(link, peerId, pipe, wake))) break
             }
             val call = update.call
-            val path = pipe.callPath
-            if (call != null && path != null && peerId != null) calls.send(CallMessage(peerId, call, path))
+            if (call != null && peerId != null) calls.send(CallMessage(peerId, call, pipe.callPath))
             val tunnel = update.tunnel
             if (tunnel != null && peerId != null) tunnels.send(TunnelMessage(peerId, pipe, tunnel))
+            val wifi = update.wifi
+            if (wifi != null && peerId != null) wifiOffers.update { if (wifi.ssid.isEmpty()) it - peerId else it + (peerId to wifi) }
             if (update.changed) {
+                synchronized(entries) { entries.find { it.link === link } }?.let(::tellWifi)
                 val relaysFor = link.relaysFor(System.currentTimeMillis()).toSet()
                 synchronized(entries) { entries.find { it.link === link }?.relaysFor = relaysFor }
                 publish()
@@ -209,6 +259,7 @@ class Mesh(private val core: NexusCoreRepository) {
             old
         }
         old?.pipe?.close()
+        tellWifi(entry)
         publish()
         linkChanges.update { it + 1 }
         return true

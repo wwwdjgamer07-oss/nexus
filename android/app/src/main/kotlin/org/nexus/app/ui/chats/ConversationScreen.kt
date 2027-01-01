@@ -213,7 +213,12 @@ fun ConversationScreen(
                 navigationIcon = { IconButton(onBack) { Glyph(R.drawable.ic_back, "Back", tint = MaterialTheme.colorScheme.onSurface) } },
                 actions = {
                     if (chat.peerId != null) {
-                        val far = if (chat.onWifi) null else "Calls need a direct Wi-Fi link to ${chat.name}"
+                        val far = when {
+                            chat.onWifi -> null
+                            chat.route != Route.Direct -> "Calls need ${chat.name} nearby"
+                            !context.wifiOn() -> "Turn on Wi-Fi to call. No network is needed."
+                            else -> null
+                        }
                         val reach = { if (!context.wifiOn()) context.askForWifi() }
                         CallButton(R.drawable.ic_call, "Voice call", far, reach) { onCall(false) }
                         CallButton(R.drawable.ic_videocam, "Video call", far ?: "Video is off while saving battery".takeIf { saving }, reach.takeIf { far != null }) { onCall(true) }

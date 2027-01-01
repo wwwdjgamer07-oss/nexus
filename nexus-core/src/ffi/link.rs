@@ -54,6 +54,12 @@ const PROFILE: u8 = 12;
 const GATEWAY_OFF: u8 = 13;
 /// Direction and kind, stream, content. Goes last, so it never holds up a message.
 const TUNNEL: u8 = 14;
+/// The phone rings. Then the radios that could carry the call.
+const CALL_RINGING: u8 = 15;
+/// Which radio to use, and the key of a Wi-Fi Direct group made for this call.
+const CALL_DIRECT: u8 = 16;
+/// Name and password of the Wi-Fi that the sender opened for its friends. Empty once it is gone.
+const MESH_WIFI: u8 = 17;
 pub(super) const MAX_TUNNEL: usize = 16 * 1024;
 /// Renewed with every hello, so it ends soon after the gateway is gone.
 const GATEWAY_LIFETIME_MS: i64 = 11 * 60_000;
@@ -88,7 +94,8 @@ pub enum HangupReason {
     Failed = 4,
 }
 
-/// Sets up a call between two contacts. Only sent over a direct Wi-Fi link, never relayed.
+/// Sets up a call between two contacts. Sent over any direct link, never relayed.
+/// The call itself needs Wi-Fi.
 /// The media keys are tied to the SDP, so the link's encryption vouches for them too.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum CallSignal {
@@ -114,6 +121,16 @@ pub enum CallSignal {
         call_id: i64,
         on: bool,
     },
+    Ringing {
+        call_id: i64,
+        aware: bool,
+        direct: bool,
+    },
+    Direct {
+        call_id: i64,
+        aware: bool,
+        key: Vec<u8>,
+    },
 }
 
 impl CallSignal {
@@ -134,6 +151,24 @@ impl CallSignal {
             }
             Self::Hangup { call_id, reason } => (CALL_HANGUP, call_id, vec![*reason as u8]),
             Self::Camera { call_id, on } => (CALL_CAMERA, call_id, vec![u8::from(*on)]),
+            Self::Ringing {
+                call_id,
+                aware,
+                direct,
+            } => (
+                CALL_RINGING,
+                call_id,
+                vec![u8::from(*aware), u8::from(*direct)],
+            ),
+            Self::Direct {
+                call_id,
+                aware,
+                key,
+            } => (
+                CALL_DIRECT,
+                call_id,
+                [&[u8::from(*aware)], key.as_slice()].concat(),
+            ),
         };
         [&[kind][..], &id.to_be_bytes(), &content].concat()
     }
@@ -170,6 +205,16 @@ impl CallSignal {
             CALL_CAMERA => Self::Camera {
                 call_id,
                 on: r.u8()? == 1,
+            },
+            CALL_RINGING => Self::Ringing {
+                call_id,
+                aware: r.u8()? == 1,
+                direct: r.u8()? == 1,
+            },
+            CALL_DIRECT => Self::Direct {
+                call_id,
+                aware: r.u8()? == 1,
+                key: r.take::<16>()?.to_vec(),
             },
             _ => return Err(CoreError::Protocol),
         };
@@ -227,16 +272,49 @@ impl TunnelFrame {
     }
 }
 
+/// A hotspot without internet that a friend opened. Travels only inside the encrypted link.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct WifiOffer {
+    /// Empty once the hotspot is gone.
+    pub ssid: String,
+    pub password: String,
+}
+
+impl WifiOffer {
+    fn valid(&self) -> bool {
+        self.ssid.is_empty() && self.password.is_empty()
+            || (1..=32).contains(&self.ssid.len()) && (8..=63).contains(&self.password.len())
+    }
+
+    fn to_frame(&self) -> Vec<u8> {
+        let (ssid, password) = (self.ssid.as_bytes(), self.password.as_bytes());
+        [&[MESH_WIFI, ssid.len() as u8][..], ssid, password].concat()
+    }
+
+    fn from_frame(mut r: Reader) -> Result<Self> {
+        let length = r.u8()?.into();
+        let (ssid, password) = r.0.split_at_checked(length).ok_or(CoreError::Protocol)?;
+        let text = |bytes: &[u8]| String::from_utf8(bytes.to_vec());
+        match (text(ssid), text(password)) {
+            (Ok(ssid), Ok(password)) => Some(Self { ssid, password }).filter(Self::valid),
+            _ => None,
+        }
+        .ok_or(CoreError::Protocol)
+    }
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct LinkUpdate {
     /// Proven identity of the other side, once the handshake is done.
     pub peer_id: Option<String>,
     /// Chats, queues or routes changed.
     pub changed: bool,
-    /// From a contact, over direct Wi-Fi.
+    /// From a contact.
     pub call: Option<CallSignal>,
     /// To a gateway: only from a friend, and only while this phone shares its internet.
     pub tunnel: Option<TunnelFrame>,
+    /// From a friend.
+    pub wifi: Option<WifiOffer>,
 }
 
 enum Phase {
@@ -276,6 +354,7 @@ struct State {
     /// Received with the current packet.
     call: Option<CallSignal>,
     tunnel: Option<TunnelFrame>,
+    wifi: Option<WifiOffer>,
     tunnel_out: VecDeque<Vec<u8>>,
     /// The last [`Core::profile_version`] that the other side was told.
     introduced: u32,
@@ -286,7 +365,6 @@ struct State {
 #[derive(uniffi::Object)]
 pub struct Link {
     core: Arc<Core>,
-    direct_wifi: bool,
     state: Mutex<State>,
 }
 
@@ -309,6 +387,7 @@ impl Link {
             changed,
             call: state.call.take(),
             tunnel: state.tunnel.take(),
+            wifi: state.wifi.take(),
         })
     }
 
@@ -343,7 +422,7 @@ impl Link {
     /// Queues a call signal; [`Self::next_packet`] sends it ahead of messages.
     pub fn send_call(&self, signal: CallSignal) -> Result<()> {
         let mut state = lock(&self.state);
-        if !self.direct_wifi || !matches!(state.phase, Phase::Open(_)) {
+        if !matches!(state.phase, Phase::Open(_)) {
             return Err(CoreError::NoCallLink);
         }
         if let CallSignal::Offer { sdp, .. } | CallSignal::Answer { sdp, .. } = &signal
@@ -353,6 +432,22 @@ impl Link {
         }
         state.frames.push_back(signal.to_frame());
         Ok(())
+    }
+
+    /// Tells a friend about this phone's hotspot. False for anybody else, who must not get the password.
+    pub fn send_wifi(&self, offer: WifiOffer) -> Result<bool> {
+        let mut state = lock(&self.state);
+        let Phase::Open(session) = &state.phase else {
+            return Ok(false);
+        };
+        if !offer.valid() {
+            return Err(CoreError::InvalidMessage);
+        }
+        let friend = lock(&self.core.private).is_trusted(&session.remote())?;
+        if friend {
+            state.frames.push_back(offer.to_frame());
+        }
+        Ok(friend)
     }
 
     /// Queues a piece of a gateway connection; messages and calls go first.
@@ -376,12 +471,7 @@ impl Link {
 }
 
 impl Link {
-    pub(super) fn open(
-        core: Arc<Core>,
-        initiator: bool,
-        max_packet: u32,
-        direct_wifi: bool,
-    ) -> Result<Arc<Self>> {
+    pub(super) fn open(core: Arc<Core>, initiator: bool, max_packet: u32) -> Result<Arc<Self>> {
         let mut state = State {
             phase: Phase::Broken,
             max_part: max_packet.clamp(MIN_PACKET, MAX_NOISE as u32) as usize - 1,
@@ -400,6 +490,7 @@ impl Link {
             files_turned_away: false,
             call: None,
             tunnel: None,
+            wifi: None,
             tunnel_out: VecDeque::new(),
             introduced: 0,
             gateway_told: false,
@@ -414,7 +505,6 @@ impl Link {
         state.phase = Phase::Handshake(Box::new(handshake));
         Ok(Arc::new(Self {
             core,
-            direct_wifi,
             state: Mutex::new(state),
         }))
     }
@@ -585,9 +675,15 @@ impl Link {
                 }
                 Ok(false)
             }
-            kind @ CALL_OFFER..=CALL_CAMERA => {
+            MESH_WIFI => {
+                if lock(&self.core.private).is_trusted(peer)? {
+                    state.wifi = Some(WifiOffer::from_frame(r)?);
+                }
+                Ok(false)
+            }
+            kind @ (CALL_OFFER..=CALL_CAMERA | CALL_RINGING | CALL_DIRECT) => {
                 // Strangers may relay for us, but must not make the phone ring.
-                if self.direct_wifi && lock(&self.core.private).is_trusted(peer)? {
+                if lock(&self.core.private).is_trusted(peer)? {
                     state.call = Some(CallSignal::from_frame(kind, r)?);
                 }
                 Ok(false)
@@ -895,8 +991,8 @@ mod tests {
 
     fn connect(a: &Arc<Core>, b: &Arc<Core>, max_packet: u32) -> (Arc<Link>, Arc<Link>) {
         (
-            a.clone().open_link(true, max_packet, true).unwrap(),
-            b.clone().open_link(false, max_packet, true).unwrap(),
+            a.clone().open_link(true, max_packet).unwrap(),
+            b.clone().open_link(false, max_packet).unwrap(),
         )
     }
 
@@ -976,7 +1072,7 @@ mod tests {
     }
 
     #[test]
-    fn call_signals_cross_between_contacts_on_wifi_only() {
+    fn call_signals_cross_between_contacts_only() {
         fn calls(from: &Link, to: &Link) -> Vec<CallSignal> {
             let mut got = Vec::new();
             while let Some(packet) = from.next_packet(0).unwrap() {
@@ -1005,6 +1101,16 @@ mod tests {
                 reason: HangupReason::SavingBattery,
             },
             CallSignal::Camera { call_id, on: true },
+            CallSignal::Ringing {
+                call_id,
+                aware: false,
+                direct: true,
+            },
+            CallSignal::Direct {
+                call_id,
+                aware: false,
+                key: vec![7; 16],
+            },
         ];
         let (la, lb) = connect(&a, &b, 500);
         let early = la.send_call(signals[1].clone());
@@ -1024,14 +1130,47 @@ mod tests {
             sdp: "x".repeat(MAX_SDP + 1),
         };
         assert!(la.send_call(long).is_err());
+    }
 
-        // Over Bluetooth neither side takes part, even if the other tries.
-        let la = a.clone().open_link(true, 500, true).unwrap();
-        let lb = b.clone().open_link(false, 500, false).unwrap();
+    #[test]
+    fn only_friends_learn_about_the_hotspot() {
+        let (a, b) = (open(&dir("w-a")), open(&dir("w-b")));
+        let (la, lb) = connect(&a, &b, 500);
         run(&la, &lb, 0);
-        assert!(lb.send_call(signals[1].clone()).is_err());
-        la.send_call(signals[0].clone()).unwrap();
-        assert!(calls(&la, &lb).is_empty());
+        let offer = WifiOffer {
+            ssid: "AndroidShare_1234".into(),
+            password: "k3y-for-friends".into(),
+        };
+        let receive = || {
+            let mut got = Vec::new();
+            while let Some(packet) = la.next_packet(0).unwrap() {
+                got.extend(lb.receive(packet, 0).unwrap().wifi);
+            }
+            got
+        };
+        assert!(!la.send_wifi(offer.clone()).unwrap());
+        assert!(receive().is_empty());
+        // A added B, but B does not know A: it is told, and ignores it.
+        a.add_contact(b.contact_code(), "B".into(), 0).unwrap();
+        assert!(la.send_wifi(offer.clone()).unwrap());
+        assert!(receive().is_empty());
+        b.add_contact(a.contact_code(), "A".into(), 0).unwrap();
+        let gone = WifiOffer {
+            ssid: String::new(),
+            password: String::new(),
+        };
+        for sent in [&offer, &gone] {
+            assert!(la.send_wifi(sent.clone()).unwrap());
+            assert_eq!(receive(), std::slice::from_ref(sent));
+        }
+        let short = WifiOffer {
+            password: "short".into(),
+            ..offer
+        };
+        assert!(la.send_wifi(short).is_err());
+        for bad in [&[][..], &[5, b'a'], &[1, b'a', b'b'], &[1, 0xff]] {
+            assert!(WifiOffer::from_frame(Reader(bad)).is_err());
+        }
     }
 
     #[test]
@@ -1046,6 +1185,9 @@ mod tests {
             (CALL_CANDIDATE, vec![1]),
             (CALL_HANGUP, vec![]),
             (CALL_CAMERA, vec![1, 1]),
+            (CALL_RINGING, vec![1]),
+            (CALL_DIRECT, vec![0; 16]),
+            (CALL_DIRECT, vec![0; 18]),
         ] {
             let frame = [&id[..], &content].concat();
             assert!(CallSignal::from_frame(kind, Reader(&frame)).is_err());
@@ -1313,7 +1455,7 @@ mod tests {
     fn broken_or_hostile_links_die() {
         let (a, b) = (open(&dir("h-a")), open(&dir("h-b")));
         for bad in [vec![], vec![1], vec![1; 40], vec![0; 600]] {
-            let link = a.clone().open_link(false, 500, true).unwrap();
+            let link = a.clone().open_link(false, 500).unwrap();
             assert!(link.receive(bad, 0).is_err());
             assert!(link.next_packet(0).is_err());
         }
@@ -1358,7 +1500,7 @@ mod tests {
             .candidates(&[0; 32], u64::from(u32::MAX), 0)
             .unwrap()[0]
             .id;
-        let link = a.clone().open_link(true, 500, true).unwrap();
+        let link = a.clone().open_link(true, 500).unwrap();
         link.settle(id, Outcome::Delivered as u8, false, 0).unwrap();
         assert_eq!(only_message(&a, 0).delivery, Delivery::Sent);
         assert_eq!(a.status(0).unwrap().counts.queued_messages, 1);
@@ -1372,7 +1514,7 @@ mod tests {
         let small =
             crate::device::DeviceProfile::new(8_000, 40, 8, false, false, PowerMode::Balanced);
         a.set_profile(small, 0).unwrap();
-        let link = a.clone().open_link(true, 500, true).unwrap();
+        let link = a.clone().open_link(true, 500).unwrap();
         for n in 0..200_u32 {
             let mut junk = vec![0; 60_000];
             junk[..4].copy_from_slice(&n.to_be_bytes());
@@ -1621,7 +1763,7 @@ mod tests {
         let small =
             crate::device::DeviceProfile::new(8_000, 40, 8, false, false, PowerMode::Balanced);
         a.set_profile(small, 0).unwrap();
-        let link = a.clone().open_link(true, 500, true).unwrap();
+        let link = a.clone().open_link(true, 500).unwrap();
         let junk = |n: u8| [&[n; 32][..], &[0; 60_000]].concat();
         link.accept_message(&[9; 32], &junk(255), 1_000, false, 0);
         for n in 0..200 {

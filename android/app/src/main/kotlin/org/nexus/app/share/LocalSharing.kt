@@ -45,7 +45,7 @@ enum class Reach { Hotspot, Wifi, Direct }
 data class LocalAddress(val address: InetAddress, val prefix: Int, val reach: Reach)
 
 /** Private IPv4 addresses only, so the page can never be reached from the internet. */
-private fun localAddresses(wifi: InetAddress?): Set<LocalAddress> = try {
+internal fun localAddresses(wifi: InetAddress?): Set<LocalAddress> = try {
     NetworkInterface.getNetworkInterfaces().asSequence()
         .filter { it.isUp && LOCAL.matches(it.name) }
         .flatMap { card -> card.interfaceAddresses.map { card.name to it } }
@@ -80,7 +80,7 @@ class LocalSharing(private val context: Context) {
         val running = mutableMapOf<LocalAddress, Pair<Job, String>>()
         try {
             coroutineScope {
-                launch { context.getSystemService(ConnectivityManager::class.java).wifi().collect { wifi = it?.second?.address } }
+                launch { context.getSystemService(ConnectivityManager::class.java).wifi().collect { wifi = it?.own?.address } }
                 while (true) {
                     val now = localAddresses(wifi)
                     (running.keys - now).forEach { running.remove(it)?.first?.cancelAndJoin() }
@@ -151,12 +151,11 @@ fun wifiQr(ssid: String, password: String) = "WIFI:T:WPA;S:${escaped(ssid)};P:${
 
 /** A hotspot without internet, with a name and password chosen by Android. It lasts while this is collected. */
 @SuppressLint("MissingPermission") // The screen asks first, and a refusal is reported.
-fun localHotspot(context: Context): Flow<Hotspot> = callbackFlow {
+fun localHotspot(context: Context, instead: String = "turn on the hotspot in the phone's settings. This page works there too."): Flow<Hotspot> = callbackFlow {
     var held: LocalOnlyHotspotReservation? = null
     var closed = false
     val failed = Hotspot.Failed(
-        (if (Build.VERSION.SDK_INT < 33) "Turn on Location and try again, or turn" else "Turn") +
-            " on the hotspot in the phone's settings. This page works there too.",
+        (if (Build.VERSION.SDK_INT < 33) "Turn on Location and try again, or $instead" else instead.replaceFirstChar(Char::uppercase)),
     )
     trySend(Hotspot.Starting)
     val callback = object : LocalOnlyHotspotCallback() {
