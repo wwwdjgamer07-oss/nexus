@@ -118,6 +118,22 @@ class NexusCoreRepository(
         outgoing.update { it + 1 }
     }
 
+    override suspend fun sendSticker(chatId: String, content: ByteArray, gif: Boolean) {
+        change { it.sendSticker(chatId, content, gif, now()) }
+        outgoing.update { it + 1 }
+    }
+
+    override suspend fun stickers() = withContext(dispatcher) { opened().stickers() }
+
+    override suspend fun stickerContent(id: String) = withContext(dispatcher) { opened().stickerContent(id) }
+
+    override suspend fun saveSticker(content: ByteArray, gif: Boolean, custom: Boolean) =
+        withContext(dispatcher) { opened().saveSticker(content, gif, custom, now()) }
+
+    override suspend fun keptSticker(content: ByteArray) = withContext(dispatcher) { opened().keptSticker(content) }
+
+    override suspend fun removeSticker(id: String) = withContext(dispatcher) { opened().removeSticker(id) }
+
     override suspend fun fileContent(messageId: String) = withContext(dispatcher) { opened().fileContent(messageId) }
 
     override suspend fun removeFile(messageId: String) = change { it.removeFile(messageId) }

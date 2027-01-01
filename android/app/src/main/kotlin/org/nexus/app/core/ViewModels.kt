@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.nexus.app.core.ffi.StickerRecord
 
 /** Finishes even if the screen closes. Returns why it failed, or null. */
 private suspend fun ViewModel.attempt(action: suspend () -> Unit): String? = viewModelScope.async {
@@ -34,6 +35,33 @@ class DeviceViewModel(private val core: CoreRepository) : ViewModel() {
     fun simulateLowBattery(on: Boolean) {
         core.simulateLowBattery.value = on
     }
+}
+
+/** The user's stickers and GIFs, and those in chats. */
+class StickersViewModel(private val core: CoreRepository) : ViewModel() {
+    val kept = MutableStateFlow<List<StickerRecord>>(emptyList())
+
+    suspend fun refresh() {
+        attempt { kept.value = core.stickers() }
+    }
+
+    suspend fun content(id: String) = core.stickerContent(id)
+
+    suspend fun inChat(messageId: String) = core.fileContent(messageId)
+
+    suspend fun keptFromChat(messageId: String) = core.keptSticker(inChat(messageId))
+
+    suspend fun save(content: ByteArray, gif: Boolean, custom: Boolean) = attempt {
+        core.saveSticker(content, gif, custom)
+        kept.value = core.stickers()
+    }
+
+    suspend fun remove(id: String) {
+        core.removeSticker(id)
+        refresh()
+    }
+
+    suspend fun send(chatId: String, content: ByteArray, gif: Boolean) = attempt { core.sendSticker(chatId, content, gif) }
 }
 
 class ChatsViewModel(private val core: CoreRepository) : ViewModel() {

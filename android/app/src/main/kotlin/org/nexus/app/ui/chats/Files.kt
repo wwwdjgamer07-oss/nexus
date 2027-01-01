@@ -44,17 +44,7 @@ fun Context.readAttachment(uri: Uri, limit: Int): Pair<String, ByteArray> {
 private fun Context.compressPhoto(uri: Uri): Pair<String, ByteArray>? {
     val type = contentResolver.getType(uri).orEmpty()
     if (!type.startsWith("image/") || type == "image/gif") return null // a GIF would stop moving
-    val photo = try {
-        if (Build.VERSION.SDK_INT >= 28) {
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, uri)) { decoder, info, _ ->
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                val (width, height) = photoSize(info.size.width, info.size.height)
-                decoder.setTargetSize(width, height)
-            }
-        } else decodeOnAndroid8(uri)
-    } catch (_: IOException) {
-        null
-    } ?: return null
+    val photo = decodePhoto(uri) ?: return null
     val out = ByteArrayOutputStream()
     // JPEG has no transparency.
     @Suppress("DEPRECATION")
@@ -62,6 +52,19 @@ private fun Context.compressPhoto(uri: Uri): Pair<String, ByteArray>? {
     photo.compress(format, PHOTO_QUALITY, out)
     photo.recycle()
     return (if (format == Bitmap.CompressFormat.JPEG) "jpg" else "webp") to out.toByteArray()
+}
+
+/** Upright, and no edge longer than [MAX_PHOTO_EDGE]. Null if Android cannot read it. */
+fun Context.decodePhoto(uri: Uri): Bitmap? = try {
+    if (Build.VERSION.SDK_INT >= 28) {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, uri)) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val (width, height) = photoSize(info.size.width, info.size.height)
+            decoder.setTargetSize(width, height)
+        }
+    } else decodeOnAndroid8(uri)
+} catch (_: IOException) {
+    null
 }
 
 /** Without ImageDecoder, turning the photo upright is up to us. */
@@ -92,7 +95,7 @@ fun photoSize(width: Int, height: Int): Pair<Int, Int> {
 }
 
 /** Never reads much more than the limit, whatever [size] the other app claims. */
-private fun Context.readFile(uri: Uri, limit: Int, size: Long): ByteArray {
+fun Context.readFile(uri: Uri, limit: Int, size: Long = 0): ByteArray {
     fun tooLarge(): Nothing {
         val (most, own) = listOf(limit.toLong(), size).map { Formatter.formatShortFileSize(this, it) }
         throw IOException("this phone can send up to $most at the moment" + (if (size > limit) ", and this file has $own" else "") + ". Trim a video or lower its quality first.")

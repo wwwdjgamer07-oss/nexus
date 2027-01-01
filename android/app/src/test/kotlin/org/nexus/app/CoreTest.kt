@@ -37,6 +37,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -65,9 +66,11 @@ import org.nexus.app.core.ffi.Delivery
 import org.nexus.app.core.ffi.DeviceTier
 import org.nexus.app.core.ffi.FileState
 import org.nexus.app.core.ffi.FriendRequest
+import org.nexus.app.core.ffi.Media
 import org.nexus.app.core.ffi.PowerMode
 import org.nexus.app.core.ffi.WifiOffer
 import org.nexus.app.core.ffi.isContactCode
+import org.nexus.app.core.ffi.isSafeSticker
 import org.nexus.app.core.searchChats
 import org.nexus.app.mesh.CallPath
 import org.nexus.app.mesh.Dht
@@ -86,6 +89,7 @@ import org.nexus.app.mesh.wifiNeeded
 import org.nexus.app.share.GuestRoom
 import org.nexus.app.share.ShareServer
 import org.nexus.app.share.wifiQr
+import org.nexus.app.ui.chats.animatedWebp
 import org.nexus.app.ui.chats.contactCodeIn
 import org.nexus.app.ui.chats.decodeQr
 import org.nexus.app.ui.chats.invitation
@@ -621,6 +625,28 @@ class CoreTest {
             // Well before the links look again by themselves, after 30 s.
             b.repo.chats.until { chats -> chats.single().messages.any { it.file?.state == FileState.READY } }
         }
+    }
+
+    @Test
+    fun stickersArriveWhileSavingPowerAndCanBeKept() = runBlocking {
+        val (alice, bob) = start() to start()
+        val chat = befriend(alice, bob)
+        connect(alice, bob)
+        listOf(alice, bob).forEach { it.readings.value = phone.copy(batteryPct = 10) }
+        // A still WebP with one chunk inside is enough for the container.
+        val still = "RIFF\u0000\u0000\u0000\u0000WEBPVP8 \u0003\u0000\u0000\u0000abc\u0000".toByteArray()
+        val gif = animatedWebp(listOf(still to 80, still to 120), 320, 200)
+        assertEquals(gif.size - 8, java.nio.ByteBuffer.wrap(gif, 4, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).int)
+        assertTrue(isSafeSticker(gif))
+        assertFalse(isSafeSticker(animatedWebp(listOf(still to 80), 4_000, 200)))
+
+        alice.repo.sendSticker(chat, gif, true)
+        val got = bob.repo.chats.until { it.single().messages.firstOrNull()?.file?.state == FileState.READY }.single().messages.single()
+        assertEquals(Media.GIF, got.file!!.media)
+        assertArrayEquals(gif, bob.repo.fileContent(got.id))
+        bob.repo.saveSticker(bob.repo.fileContent(got.id), gif = true, custom = false)
+        assertEquals(bob.repo.stickers().single(), bob.repo.keptSticker(gif))
+        assertArrayEquals(gif, bob.repo.stickerContent(bob.repo.stickers().single().id))
     }
 
     @Test

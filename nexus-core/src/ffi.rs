@@ -5,6 +5,7 @@ mod files;
 mod friends;
 mod link;
 mod mail;
+mod stickers;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -71,6 +72,10 @@ pub enum CoreError {
         "no room to queue this file now: wait until others are sent, send a smaller one, or charge the phone if it is saving power"
     )]
     NoRoomForFile,
+    #[error("this is not a sticker that Nexus can send")]
+    InvalidSticker,
+    #[error("there is room for 300 stickers and GIFs: remove some first")]
+    TooManyStickers,
     #[error("this file is not here")]
     UnknownFile,
     #[error("the file cannot be split or rebuilt: {0}")]

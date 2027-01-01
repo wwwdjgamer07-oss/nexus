@@ -47,6 +47,7 @@ import org.nexus.app.core.CoreRepository
 import org.nexus.app.core.Device
 import org.nexus.app.core.DeviceViewModel
 import org.nexus.app.core.MeshViewModel
+import org.nexus.app.core.StickersViewModel
 import org.nexus.app.core.ffi.maxFileBytes
 import org.nexus.app.mesh.Gateway
 import org.nexus.app.mesh.MeshWifi
@@ -180,6 +181,8 @@ fun NexusApp(
                 onVoice = { chatsVm.sendVoice(chat.id, it.durationMs, it.content) },
                 onOpenFile = chatsVm::openFile,
                 onRemoveFile = chatsVm::removeFile,
+                stickers = viewModel { StickersViewModel(core) },
+                friends = chats.filter { it.peerId != null && !it.request },
                 onCall = { video -> chat.peerId?.let { callActions.start(it, video) } },
             )
         } else {

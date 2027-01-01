@@ -110,6 +110,7 @@ fn databases_are_isolated() {
             "gateway_use",
             "mail_received",
             "mail_state",
+            "stickers",
             "file_parts"
         ])
     );

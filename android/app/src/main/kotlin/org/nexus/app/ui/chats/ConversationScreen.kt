@@ -1,6 +1,8 @@
 package org.nexus.app.ui.chats
 
 import android.Manifest
+import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.SystemClock
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -8,24 +10,31 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -45,6 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -53,8 +63,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -62,20 +74,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import java.io.IOException
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.nexus.app.R
 import org.nexus.app.core.Chat
 import org.nexus.app.core.Message
 import org.nexus.app.core.Route
+import org.nexus.app.core.StickersViewModel
 import org.nexus.app.core.ffi.Delivery
 import org.nexus.app.core.ffi.FileRecord
 import org.nexus.app.core.ffi.FileState
+import org.nexus.app.core.ffi.Media
+import org.nexus.app.core.ffi.StickerRecord
 import org.nexus.app.core.ffi.shardsNeeded
 import org.nexus.app.mesh.askForBluetooth
 import org.nexus.app.mesh.askForWifi
@@ -103,6 +120,9 @@ fun ConversationScreen(
     onAttach: suspend (read: () -> Pair<String, ByteArray>) -> String?,
     onOpenFile: suspend (messageId: String, open: suspend (ByteArray) -> Unit) -> String?,
     onRemoveFile: suspend (messageId: String) -> String?,
+    stickers: StickersViewModel,
+    /** Where a sticker can be forwarded to. */
+    friends: List<Chat>,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -198,6 +218,28 @@ fun ConversationScreen(
             value = System.currentTimeMillis()
         }
     }
+    var drawer by rememberSaveable { mutableStateOf(false) }
+    val emoji = remember { MutableSharedFlow<String>(extraBufferCapacity = 8) }
+    val focus = LocalFocusManager.current
+    /** Content, and whether it is a GIF. */
+    var forwarding by remember { mutableStateOf<Pair<ByteArray, Boolean>?>(null) }
+    suspend fun sendSticker(chatId: String, content: ByteArray, gif: Boolean) {
+        error = stickers.send(chatId, content, gif)?.let { "Not sent" to it }
+    }
+    forwarding?.let { (content, gif) ->
+        AlertDialog(
+            onDismissRequest = { forwarding = null },
+            title = { Text("Forward to") },
+            text = {
+                LazyColumn {
+                    items(friends, key = { it.id }) { friend ->
+                        TextButton({ forwarding = null; scope.launch { sendSticker(friend.id, content, gif) } }, Modifier.fillMaxWidth()) { Text(friend.name) }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ forwarding = null }) { Text("Cancel") } },
+        )
+    }
     val list = rememberLazyListState()
     // Follow new messages. The list is reversed, so item 0 is the newest.
     LaunchedEffect(chat.messages.size) { list.animateScrollToItem(0) }
@@ -245,16 +287,25 @@ fun ConversationScreen(
                         },
                         leading = if (chat.peerId == null) null else {
                             {
-                                IconButton({ pick.launch("*/*") }, Modifier.padding(bottom = 4.dp).size(48.dp), enabled = !attaching) {
-                                    if (attaching) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                                    else Glyph(R.drawable.ic_attach, "Attach a file")
+                                Row(Modifier.padding(bottom = 4.dp)) {
+                                    IconButton({
+                                        focus.clearFocus() // no room for the keyboard as well
+                                        drawer = !drawer
+                                    }, Modifier.size(44.dp, 48.dp)) { Glyph(R.drawable.ic_emoji, if (drawer) "Close emoji and stickers" else "Emoji, stickers and GIFs") }
+                                    IconButton({ pick.launch("*/*") }, Modifier.size(44.dp, 48.dp), enabled = !attaching) {
+                                        if (attaching) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                        else Glyph(R.drawable.ic_attach, "Attach a file")
+                                    }
                                 }
                             }
                         },
                         whenEmpty = if (chat.peerId == null) null else {
                             { MicButton(recorder.startedAt != null, ::startRecording, ::endRecording) }
                         },
+                        insert = emoji,
+                        onFocus = { drawer = false },
                     )
+                    if (drawer) MediaDrawer(stickers, { emoji.tryEmit(it) }, { content, gif -> sendSticker(chat.id, content, gif) }) { drawer = false }
                 }
             }
         },
@@ -282,6 +333,17 @@ fun ConversationScreen(
                             else -> player.resume()
                         }
                     },
+                    sticker = { modifier, onLoaded, playing ->
+                        StickerImage(message.id, if (message.file?.media == Media.GIF) "GIF" else "Sticker", modifier, playing, onLoaded) { stickers.inChat(message.id) }
+                    },
+                    kept = { stickers.keptFromChat(message.id) },
+                    onUnkeep = { scope.launch { stickers.remove(it) } },
+                    onKeep = {
+                        scope.launch {
+                            error = onOpenFile(message.id) { content -> stickers.save(content, message.file?.media == Media.GIF, custom = false)?.let { throw IOException(it) } }?.let { "Not kept" to it }
+                        }
+                    },
+                    onForward = { scope.launch { error = onOpenFile(message.id) { forwarding = it to (message.file?.media == Media.GIF) }?.let { "Not forwarded" to it } } },
                     onRemove = { if (message.file?.isMoving(message) == false) deleting = message.id else remove(message.id) },
                 )
             }
@@ -341,7 +403,19 @@ private fun Bubble(
     onOpen: () -> Unit,
     onPlay: () -> Unit,
     onRemove: () -> Unit,
+    sticker: @Composable (Modifier, onLoaded: (Drawable?) -> Unit, playing: Boolean) -> Unit,
+    kept: suspend () -> StickerRecord?,
+    onUnkeep: (id: String) -> Unit,
+    onKeep: () -> Unit,
+    onForward: () -> Unit,
 ) {
+    val file = message.file
+    // Ours is here from the start, others once they are complete.
+    var broken by remember { mutableStateOf(false) }
+    if (file?.media != null && !broken && (file.state == FileState.READY || file.state == FileState.SENDING)) {
+        StickerBubble(message, file.media == Media.GIF, saving, modifier, { broken = true }, sticker, kept, onUnkeep, onKeep, onForward, onRemove)
+        return
+    }
     val content = if (message.mine) Color.White else MaterialTheme.colorScheme.onSurface
     // The corner nearest the sender is tighter, like a speech tail.
     val shape = RoundedCornerShape(16.dp, 16.dp, if (message.mine) 4.dp else 16.dp, if (message.mine) 16.dp else 4.dp)
@@ -365,6 +439,63 @@ private fun Bubble(
             }
         }
         if (stuck) TextButton(onSms) { Text("Send via SMS or WhatsApp", style = MaterialTheme.typography.labelMedium) }
+    }
+}
+
+/** Stickers stand alone; a GIF keeps the bubble. */
+@Composable
+private fun StickerBubble(
+    message: Message,
+    gif: Boolean,
+    saving: Boolean,
+    modifier: Modifier,
+    onBroken: () -> Unit,
+    sticker: @Composable (Modifier, onLoaded: (Drawable?) -> Unit, playing: Boolean) -> Unit,
+    kept: suspend () -> StickerRecord?,
+    onUnkeep: (id: String) -> Unit,
+    onKeep: () -> Unit,
+    onForward: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    var playing by rememberSaveable { mutableStateOf(true) }
+    var ratio by rememberSaveable { mutableFloatStateOf(1f) }
+    val moves = gif && Build.VERSION.SDK_INT >= 28
+    val runs = playing && !saving
+    Column(modifier.fillMaxWidth(), horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start) {
+        Column(if (gif) Modifier.background(if (message.mine) palette.outgoing else palette.incoming, RoundedCornerShape(16.dp)).padding(4.dp) else Modifier) {
+            Box(
+                Modifier.combinedClickable(
+                    onClickLabel = if (!moves) null else if (runs) "Pause" else "Play",
+                    onLongClickLabel = "More",
+                    onLongClick = { menu = true },
+                ) { if (moves) playing = !playing },
+                Alignment.Center,
+            ) {
+                sticker(
+                    if (gif) Modifier.width(240.dp).aspectRatio(ratio).clip(RoundedCornerShape(12.dp)) else Modifier.size(160.dp),
+                    { if (it == null) onBroken() else if (gif) ratio = (it.intrinsicWidth / it.intrinsicHeight.toFloat()).coerceIn(0.5f, 2.5f) },
+                    runs,
+                )
+                if (moves && !runs) Glyph(R.drawable.ic_play, null, Modifier.size(44.dp).background(Color.Black.copy(alpha = 0.5f), CircleShape).padding(8.dp), Color.White)
+                DropdownMenu(menu, { menu = false }) {
+                    val mine by produceState<StickerRecord?>(null) { value = kept() }
+                    // The user's own stickers are in the collection anyway, and would be lost here.
+                    if (mine?.custom != true) DropdownMenuItem(
+                        { Text(if (mine == null) "Add to favorites" else "Remove from favorites") },
+                        { menu = false; mine?.let { onUnkeep(it.id) } ?: onKeep() },
+                    )
+                    DropdownMenuItem({ Text("Forward") }, { menu = false; onForward() })
+                    DropdownMenuItem({ Text("Delete") }, { menu = false; onRemove() })
+                }
+            }
+            val content = if (gif && message.mine) Color.White else MaterialTheme.colorScheme.onSurface
+            Row(Modifier.align(Alignment.End).padding(horizontal = 4.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+                Text(timeLabel(message.sentAt), style = MaterialTheme.typography.labelSmall, color = content)
+                Glyph(R.drawable.ic_lock, "Encrypted", Modifier.size(11.dp), content)
+                if (message.mine) DeliveryTick(message.delivery, content)
+            }
+        }
     }
 }
 

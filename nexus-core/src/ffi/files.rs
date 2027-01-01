@@ -1,6 +1,7 @@
 //! Files in conversations. A file is split into 6 shards, and each shard into parts that travel
 //! as sealed envelopes through the outbox, like messages. Any 4 shards rebuild the file.
 
+use super::stickers::{Media, media};
 use super::*;
 use crate::db::{FILE_PART, FILE_PRIORITY, FileInfo, FileState};
 use crate::shard::{DATA_SHARDS, ShardedObject, TOTAL_SHARDS, reconstruct, split};
@@ -13,8 +14,8 @@ const MAX_KEPT: usize = 2 * 1024 * 1024;
 const MAX_FILE_NAME: usize = 120;
 /// Over 5 minutes of speech. Small enough to travel like a message, even while saving power.
 const MAX_VOICE: usize = 1024 * 1024;
-/// After messages, before everything else.
-const VOICE_PRIORITY: u8 = 90;
+/// After messages, before everything else. Also for stickers.
+pub(super) const VOICE_PRIORITY: u8 = 90;
 /// In place of the sent time, which is never negative. It tells a part from a message.
 const PART_MARK: [u8; 8] = [0xff; 8];
 /// Message ID, mark, sent time, SHA-256 of the file, its size, shard, part, length of the name.
@@ -32,6 +33,8 @@ pub struct FileRecord {
     pub state: FileState,
     /// Length of a voice note; `None` for other files.
     pub voice_ms: Option<u32>,
+    /// Set for stickers and GIFs.
+    pub media: Option<Media>,
 }
 
 #[uniffi::export]
@@ -217,7 +220,7 @@ impl Core {
         Ok(object)
     }
 
-    fn send(
+    pub(super) fn send(
         &self,
         chat_id: &str,
         name: &str,
@@ -351,6 +354,7 @@ impl Core {
         let percent = private.percent(id, &file, handed)?;
         Ok(Some(FileRecord {
             voice_ms: voice_ms(&file.name, file.size),
+            media: media(&file.name, file.size),
             name: file.name,
             size: file.size,
             shards,

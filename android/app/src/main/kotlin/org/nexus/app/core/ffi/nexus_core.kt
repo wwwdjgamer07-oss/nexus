@@ -767,6 +767,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_nexus_core_checksum_func_shards_needed(
     ): Int
+    external fun uniffi_nexus_core_checksum_func_is_safe_sticker(
+    ): Int
     external fun uniffi_nexus_core_checksum_method_core_add_contact(
     ): Int
     external fun uniffi_nexus_core_checksum_method_core_chats(
@@ -810,6 +812,18 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_nexus_core_checksum_method_core_set_mail(
     ): Int
     external fun uniffi_nexus_core_checksum_method_core_sync_mail(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_kept_sticker(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_remove_sticker(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_save_sticker(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_send_sticker(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_sticker_content(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_stickers(
     ): Int
     external fun uniffi_nexus_core_checksum_method_link_next_packet(
     ): Int
@@ -907,6 +921,18 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_nexus_core_fn_method_core_sync_mail(`ptr`: Long,`carrier`: Long,`now`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_nexus_core_fn_method_core_kept_sticker(`ptr`: Long,`content`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_nexus_core_fn_method_core_remove_sticker(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_nexus_core_fn_method_core_save_sticker(`ptr`: Long,`content`: RustBuffer.ByValue,`gif`: Byte,`custom`: Byte,`now`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_nexus_core_fn_method_core_send_sticker(`ptr`: Long,`chatId`: RustBuffer.ByValue,`content`: RustBuffer.ByValue,`gif`: Byte,`now`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_nexus_core_fn_method_core_sticker_content(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_nexus_core_fn_method_core_stickers(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_nexus_core_fn_clone_link(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_nexus_core_fn_free_link(`handle`: Long,uniffi_out_err: Pointer, 
@@ -955,6 +981,8 @@ internal object UniffiLib {
     ): Int
     external fun uniffi_nexus_core_fn_func_shards_needed(uniffi_out_err: Pointer, 
     ): Int
+    external fun uniffi_nexus_core_fn_func_is_safe_sticker(`content`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Byte
     external fun ffi_nexus_core_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun ffi_nexus_core_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: Pointer, 
@@ -1092,6 +1120,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_nexus_core_checksum_func_shards_needed() and 0xFFFF) != 20827) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_nexus_core_checksum_func_is_safe_sticker() and 0xFFFF) != 32536) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_nexus_core_checksum_method_core_add_contact() and 0xFFFF) != 34834) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1156,6 +1187,24 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_core_sync_mail() and 0xFFFF) != 14329) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_kept_sticker() and 0xFFFF) != 30296) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_remove_sticker() and 0xFFFF) != 17077) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_save_sticker() and 0xFFFF) != 36117) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_send_sticker() and 0xFFFF) != 37887) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_sticker_content() and 0xFFFF) != 57733) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_stickers() and 0xFFFF) != 14674) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_link_next_packet() and 0xFFFF) != 20430) {
@@ -1829,6 +1878,30 @@ public interface CoreInterface {
      */
     fun `syncMail`(`carrier`: MailCarrier, `now`: kotlin.Long): MailReport
     
+    /**
+     * The one in the collection that looks exactly like this.
+     */
+    fun `keptSticker`(`content`: kotlin.ByteArray): StickerRecord?
+    
+    fun `removeSticker`(`id`: kotlin.String)
+    
+    /**
+     * Adds one to the collection. Nothing happens if it is there already.
+     */
+    fun `saveSticker`(`content`: kotlin.ByteArray, `gif`: kotlin.Boolean, `custom`: kotlin.Boolean, `now`: kotlin.Long)
+    
+    /**
+     * Goes ahead of files and also while a phone saves power. It stays visible here.
+     */
+    fun `sendSticker`(`chatId`: kotlin.String, `content`: kotlin.ByteArray, `gif`: kotlin.Boolean, `now`: kotlin.Long)
+    
+    fun `stickerContent`(`id`: kotlin.String): kotlin.ByteArray
+    
+    /**
+     * Newest first.
+     */
+    fun `stickers`(): List<StickerRecord>
+    
     companion object
 }
 
@@ -2330,6 +2403,110 @@ open class Core: Disposable, AutoCloseable, CoreInterface
         
         FfiConverterTypeMailCarrier.lower(`carrier`),
         FfiConverterLong.lower(`now`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The one in the collection that looks exactly like this.
+     */
+    @Throws(CoreException::class)override fun `keptSticker`(`content`: kotlin.ByteArray): StickerRecord? {
+            return FfiConverterOptionalTypeStickerRecord.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_kept_sticker(
+        it,
+        
+        FfiConverterByteArray.lower(`content`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(CoreException::class)override fun `removeSticker`(`id`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_remove_sticker(
+        it,
+        
+        FfiConverterString.lower(`id`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Adds one to the collection. Nothing happens if it is there already.
+     */
+    @Throws(CoreException::class)override fun `saveSticker`(`content`: kotlin.ByteArray, `gif`: kotlin.Boolean, `custom`: kotlin.Boolean, `now`: kotlin.Long)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_save_sticker(
+        it,
+        
+        FfiConverterByteArray.lower(`content`),
+        FfiConverterBoolean.lower(`gif`),
+        FfiConverterBoolean.lower(`custom`),
+        FfiConverterLong.lower(`now`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Goes ahead of files and also while a phone saves power. It stays visible here.
+     */
+    @Throws(CoreException::class)override fun `sendSticker`(`chatId`: kotlin.String, `content`: kotlin.ByteArray, `gif`: kotlin.Boolean, `now`: kotlin.Long)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_send_sticker(
+        it,
+        
+        FfiConverterString.lower(`chatId`),
+        FfiConverterByteArray.lower(`content`),
+        FfiConverterBoolean.lower(`gif`),
+        FfiConverterLong.lower(`now`),_status)
+}
+    }
+    
+    
+
+    
+    @Throws(CoreException::class)override fun `stickerContent`(`id`: kotlin.String): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_sticker_content(
+        it,
+        
+        FfiConverterString.lower(`id`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Newest first.
+     */
+    @Throws(CoreException::class)override fun `stickers`(): List<StickerRecord> {
+            return FfiConverterSequenceTypeStickerRecord.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_stickers(
+        it,
+        _status)
 }
     }
     )
@@ -3659,6 +3836,11 @@ data class FileRecord (
      * Length of a voice note; `None` for other files.
      */
     val `voiceMs`: kotlin.UInt?
+    , 
+    /**
+     * Set for stickers and GIFs.
+     */
+    val `media`: Media?
     
 ){
     
@@ -3681,6 +3863,7 @@ public object FfiConverterTypeFileRecord: FfiConverterRustBuffer<FileRecord> {
             FfiConverterUByte.read(buf),
             FfiConverterTypeFileState.read(buf),
             FfiConverterOptionalUInt.read(buf),
+            FfiConverterOptionalTypeMedia.read(buf),
         )
     }
 
@@ -3690,7 +3873,8 @@ public object FfiConverterTypeFileRecord: FfiConverterRustBuffer<FileRecord> {
             FfiConverterUByte.allocationSize(value.`shards`) +
             FfiConverterUByte.allocationSize(value.`percent`) +
             FfiConverterTypeFileState.allocationSize(value.`state`) +
-            FfiConverterOptionalUInt.allocationSize(value.`voiceMs`)
+            FfiConverterOptionalUInt.allocationSize(value.`voiceMs`) +
+            FfiConverterOptionalTypeMedia.allocationSize(value.`media`)
     )
 
     override fun write(value: FileRecord, buf: ByteBuffer) {
@@ -3700,6 +3884,7 @@ public object FfiConverterTypeFileRecord: FfiConverterRustBuffer<FileRecord> {
             FfiConverterUByte.write(value.`percent`, buf)
             FfiConverterTypeFileState.write(value.`state`, buf)
             FfiConverterOptionalUInt.write(value.`voiceMs`, buf)
+            FfiConverterOptionalTypeMedia.write(value.`media`, buf)
     }
 }
 
@@ -4112,6 +4297,52 @@ public object FfiConverterTypeStatusRecord: FfiConverterRustBuffer<StatusRecord>
             FfiConverterSequenceTypePeerRecord.write(value.`peers`, buf)
             FfiConverterSequenceTypeStrangerRecord.write(value.`strangers`, buf)
             FfiConverterSequenceTypeGatewayRecord.write(value.`gateways`, buf)
+    }
+}
+
+
+
+data class StickerRecord (
+    val `id`: kotlin.String
+    , 
+    val `gif`: kotlin.Boolean
+    , 
+    /**
+     * Made here. The others were kept from a chat.
+     */
+    val `custom`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeStickerRecord: FfiConverterRustBuffer<StickerRecord> {
+    override fun read(buf: ByteBuffer): StickerRecord {
+        return StickerRecord(
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: StickerRecord) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterBoolean.allocationSize(value.`gif`) +
+            FfiConverterBoolean.allocationSize(value.`custom`)
+    )
+
+    override fun write(value: StickerRecord, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterBoolean.write(value.`gif`, buf)
+            FfiConverterBoolean.write(value.`custom`, buf)
     }
 }
 
@@ -4549,6 +4780,10 @@ sealed class CoreException(message: String): kotlin.Exception(message) {
         
         class NoRoomForFile(message: String) : CoreException(message)
         
+        class InvalidSticker(message: String) : CoreException(message)
+        
+        class TooManyStickers(message: String) : CoreException(message)
+        
         class UnknownFile(message: String) : CoreException(message)
         
         class Shard(message: String) : CoreException(message)
@@ -4586,10 +4821,12 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
             14 -> CoreException.NoDht(FfiConverterString.read(buf))
             15 -> CoreException.InvalidFile(FfiConverterString.read(buf))
             16 -> CoreException.NoRoomForFile(FfiConverterString.read(buf))
-            17 -> CoreException.UnknownFile(FfiConverterString.read(buf))
-            18 -> CoreException.Shard(FfiConverterString.read(buf))
-            19 -> CoreException.Storage(FfiConverterString.read(buf))
-            20 -> CoreException.Crypto(FfiConverterString.read(buf))
+            17 -> CoreException.InvalidSticker(FfiConverterString.read(buf))
+            18 -> CoreException.TooManyStickers(FfiConverterString.read(buf))
+            19 -> CoreException.UnknownFile(FfiConverterString.read(buf))
+            20 -> CoreException.Shard(FfiConverterString.read(buf))
+            21 -> CoreException.Storage(FfiConverterString.read(buf))
+            22 -> CoreException.Crypto(FfiConverterString.read(buf))
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
         
@@ -4665,20 +4902,28 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
                 buf.putInt(16)
                 Unit
             }
-            is CoreException.UnknownFile -> {
+            is CoreException.InvalidSticker -> {
                 buf.putInt(17)
                 Unit
             }
-            is CoreException.Shard -> {
+            is CoreException.TooManyStickers -> {
                 buf.putInt(18)
                 Unit
             }
-            is CoreException.Storage -> {
+            is CoreException.UnknownFile -> {
                 buf.putInt(19)
                 Unit
             }
-            is CoreException.Crypto -> {
+            is CoreException.Shard -> {
                 buf.putInt(20)
+                Unit
+            }
+            is CoreException.Storage -> {
+                buf.putInt(21)
+                Unit
+            }
+            is CoreException.Crypto -> {
+                buf.putInt(22)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -4929,6 +5174,40 @@ public object FfiConverterTypeLkqKind: FfiConverterRustBuffer<LkqKind> {
     override fun allocationSize(value: LkqKind) = 4UL
 
     override fun write(value: LkqKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class Media {
+    
+    STICKER,
+    GIF;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMedia: FfiConverterRustBuffer<Media> {
+    override fun read(buf: ByteBuffer) = try {
+        Media.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: Media) = 4UL
+
+    override fun write(value: Media, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -5191,6 +5470,38 @@ public object FfiConverterOptionalTypeFileRecord: FfiConverterRustBuffer<FileRec
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeStickerRecord: FfiConverterRustBuffer<StickerRecord?> {
+    override fun read(buf: ByteBuffer): StickerRecord? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeStickerRecord.read(buf)
+    }
+
+    override fun allocationSize(value: StickerRecord?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeStickerRecord.allocationSize(value)
+        }
+    }
+
+    override fun write(value: StickerRecord?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeStickerRecord.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeTunnelFrame: FfiConverterRustBuffer<TunnelFrame?> {
     override fun read(buf: ByteBuffer): TunnelFrame? {
         if (buf.get().toInt() == 0) {
@@ -5309,6 +5620,38 @@ public object FfiConverterOptionalTypeFriendRequest: FfiConverterRustBuffer<Frie
         } else {
             buf.put(1)
             FfiConverterTypeFriendRequest.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeMedia: FfiConverterRustBuffer<Media?> {
+    override fun read(buf: ByteBuffer): Media? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeMedia.read(buf)
+    }
+
+    override fun allocationSize(value: Media?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeMedia.allocationSize(value)
+        }
+    }
+
+    override fun write(value: Media?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeMedia.write(value, buf)
         }
     }
 }
@@ -5459,6 +5802,34 @@ public object FfiConverterSequenceTypePeerRecord: FfiConverterRustBuffer<List<Pe
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeStickerRecord: FfiConverterRustBuffer<List<StickerRecord>> {
+    override fun read(buf: ByteBuffer): List<StickerRecord> {
+        val len = buf.getInt()
+        return List<StickerRecord>(len) {
+            FfiConverterTypeStickerRecord.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<StickerRecord>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeStickerRecord.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<StickerRecord>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeStickerRecord.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeStrangerRecord: FfiConverterRustBuffer<List<StrangerRecord>> {
     override fun read(buf: ByteBuffer): List<StrangerRecord> {
         val len = buf.getInt()
@@ -5552,6 +5923,20 @@ public object FfiConverterSequenceTypeStrangerRecord: FfiConverterRustBuffer<Lis
     UniffiLib.uniffi_nexus_core_fn_func_shards_needed(
     
         _status)
+}
+    )
+    }
+    
+
+        /**
+         * Checks what came from another phone before it is decoded.
+         */ fun `isSafeSticker`(`content`: kotlin.ByteArray): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_nexus_core_fn_func_is_safe_sticker(
+    
+        
+        FfiConverterByteArray.lower(`content`),_status)
 }
     )
     }

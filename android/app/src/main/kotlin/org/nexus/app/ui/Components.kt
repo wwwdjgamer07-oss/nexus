@@ -26,6 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -44,15 +46,19 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.common.BitMatrix
 import com.google.zxing.qrcode.QRCodeWriter
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import org.nexus.app.R
 import org.nexus.app.core.Device
@@ -196,8 +202,19 @@ fun Composer(
     leading: (@Composable () -> Unit)? = null,
     /** In place of the send button while there is no text. */
     whenEmpty: (@Composable () -> Unit)? = null,
+    /** Goes in where the cursor is. */
+    insert: Flow<String> = emptyFlow(),
+    onFocus: () -> Unit = {},
 ) {
-    var text by rememberSaveable { mutableStateOf("") }
+    var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    val text = field.text
+    LaunchedEffect(insert) {
+        insert.collect {
+            val (start, end) = field.selection.min to field.selection.max
+            val now = field.text
+            if (now.length + it.length <= MAX_CHARS) field = TextFieldValue(now.replaceRange(start, end, it), TextRange(start + it.length))
+        }
+    }
     val scope = rememberCoroutineScope()
     var sending by remember { mutableStateOf(false) }
     val canSend = enabled && !sending && text.isNotBlank()
@@ -207,7 +224,7 @@ fun Composer(
             scope.launch {
                 val sent = text
                 // Keep anything typed while this was being saved.
-                if (onSend(sent)) text = text.removePrefix(sent)
+                if (onSend(sent)) field = field.text.removePrefix(sent).let { TextFieldValue(it, TextRange(it.length)) }
                 sending = false
             }
         }
@@ -215,9 +232,9 @@ fun Composer(
     Row(modifier.fillMaxWidth().padding(8.dp), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
         leading?.invoke()
         TextField(
-            value = text,
-            onValueChange = { text = it.take(MAX_CHARS) },
-            modifier = Modifier.weight(1f),
+            value = field,
+            onValueChange = { if (it.text.length <= MAX_CHARS) field = it else field = TextFieldValue(it.text.take(MAX_CHARS), TextRange(MAX_CHARS)) },
+            modifier = Modifier.weight(1f).onFocusChanged { if (it.isFocused) onFocus() },
             enabled = enabled,
             placeholder = { Text(hint) },
             maxLines = 5,
