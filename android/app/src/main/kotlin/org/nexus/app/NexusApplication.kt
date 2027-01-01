@@ -19,6 +19,8 @@ import org.nexus.app.mesh.Gateway
 import org.nexus.app.mesh.Internet
 import org.nexus.app.mesh.Mesh
 import org.nexus.app.mesh.MeshWifi
+import org.nexus.app.mesh.OwnDht
+import org.nexus.app.mesh.WorldRelay
 import org.nexus.app.ui.chats.openedFiles
 import org.nexus.app.ui.chats.sharedQr
 
@@ -41,8 +43,16 @@ class NexusApplication : Application() {
     val gateway by lazy {
         val sharing = MutableStateFlow(prefs.getBoolean("gateway", false))
         scope.launch { sharing.collect { on -> prefs.edit { putBoolean("gateway", on) } } }
-        val internet = Internet(this)
-        Gateway(scope, core, mesh, internet.online, sharing, internet::connect)
+        Gateway(scope, core, mesh, internet.online, sharing, connect = internet::connect)
+    }
+
+    private val internet by lazy { Internet(this) }
+
+    /** Off until the user turns it on. */
+    val relay by lazy {
+        val on = MutableStateFlow(prefs.getBoolean("relay", false))
+        scope.launch { on.collect { prefs.edit { putBoolean("relay", it) } } }
+        WorldRelay(scope, core, gateway, internet.online, on, callEffects.onScreen, openDht = ::OwnDht)
     }
 
     /** On while the share screen runs a hotspot. Most phones cannot do Wi-Fi Direct at the same time. */

@@ -132,6 +132,12 @@ pub fn verify_key_proof(proof: &[u8; PROOF], x25519_public: &[u8]) -> Result<Pee
     Ok(*peer)
 }
 
+/// Keys of one direction between two friends on one day; see [`crate::mail`]. Wiped on drop.
+pub struct MailKeys {
+    pub signing: Zeroizing<[u8; 32]>,
+    pub sealing: Zeroizing<[u8; 32]>,
+}
+
 /// Unwrapped device keys. Lives in memory only and is wiped on drop.
 pub struct Identity {
     signing: SigningKey,
@@ -284,6 +290,34 @@ fn envelope_statement(recipient: &[u8; 32], ephemeral: &[u8; 32], message: &[u8]
 /// because an offline recipient cannot contribute a fresh one; use [`Session`] when both
 /// are online. A replayed envelope opens again, so callers must drop known message IDs.
 impl Identity {
+    /// Both friends derive the same keys: one with `sending`, the other without.
+    pub fn mail_keys(
+        &self,
+        peer: &PeerId,
+        x25519: &[u8; 32],
+        sending: bool,
+        day: i64,
+    ) -> Result<MailKeys> {
+        let secret = StaticSecret::from(*self.x25519_secret);
+        let shared = secret.diffie_hellman(&PublicKey::from(*x25519));
+        if !shared.was_contributory() {
+            return Err(CryptoError::BadRecipientKey);
+        }
+        let own = self.peer_id();
+        let (from, to) = if sending { (&own, peer) } else { (peer, &own) };
+        let kdf = Hkdf::<Sha256>::new(Some(b"nexus-mailbox-v1"), shared.as_bytes());
+        let key = |use_for: &[u8]| -> Result<_> {
+            let mut key = Zeroizing::new([0; 32]);
+            kdf.expand(&[use_for, from, to, &day.to_be_bytes()].concat(), &mut *key)
+                .map_err(|_| CryptoError::Encrypt)?;
+            Ok(key)
+        };
+        Ok(MailKeys {
+            signing: key(b"sign")?,
+            sealing: key(b"seal")?,
+        })
+    }
+
     /// `recipient` is the peer's X25519 key, as verified by a handshake.
     pub fn seal_for(&self, recipient: &[u8; 32], message: &[u8]) -> Result<Envelope> {
         if message.len() > MAX_MESSAGE {

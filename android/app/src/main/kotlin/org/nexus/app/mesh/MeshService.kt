@@ -71,6 +71,7 @@ class MeshService : Service() {
         val core = app.core
         val mesh = app.mesh
         app.gateway // passes connections on even if the app was never opened since the restart
+        app.relay // fetches messages even then
         app.callEffects // rings even if the app was never opened since the restart
         val saving = core.device.filterNotNull().map { it.paused }.distinctUntilChanged()
         val wifi = app.meshWifi

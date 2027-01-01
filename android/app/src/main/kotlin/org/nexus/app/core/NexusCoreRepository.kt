@@ -1,7 +1,9 @@
 package org.nexus.app.core
 
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,9 +16,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.nexus.app.core.ffi.ChatRecord
 import org.nexus.app.core.ffi.Core
+import org.nexus.app.core.ffi.CoreException
 import org.nexus.app.core.ffi.DeviceLimits
 import org.nexus.app.core.ffi.DeviceProfile
 import org.nexus.app.core.ffi.Link
+import org.nexus.app.core.ffi.MailCarrier
+import org.nexus.app.core.ffi.MailReport
+import org.nexus.app.core.ffi.Reach
 import org.nexus.app.core.ffi.StatusRecord
 import org.nexus.app.core.ffi.deviceLimits
 import org.nexus.app.core.ffi.deviceProfile
@@ -42,6 +48,8 @@ class NexusCoreRepository(
 
     /** Changes when there may be something new to send. */
     val outgoing = MutableStateFlow(0)
+    /** Changes when the user wrote a text. */
+    val written = MutableStateFlow(0)
     private val meshChanges = Channel<Unit>(Channel.CONFLATED)
 
     /** One call at a time, so an older snapshot never replaces a newer one. Guards the three below. */
@@ -97,6 +105,7 @@ class NexusCoreRepository(
     override suspend fun send(chatId: String, text: String) {
         change { it.sendMessage(chatId, text, now()) }
         outgoing.update { it + 1 }
+        written.update { it + 1 }
     }
 
     override suspend fun sendFile(chatId: String, name: String, content: ByteArray) {
@@ -149,6 +158,25 @@ class NexusCoreRepository(
         outgoing.update { it + 1 }
     }
 
+    /** Whether friends out of range may be reached over the internet. Waits until storage is open. */
+    suspend fun setMail(ready: Boolean, graceMs: Long) {
+        device.first { it != null }
+        change { it.setMail(ready, graceMs.toUInt()) }
+    }
+
+    /** One round through the mailboxes. It can take minutes, so it must not hold up everything else. */
+    suspend fun syncMail(carrier: MailCarrier): MailReport {
+        val open = withContext(dispatcher) { opened() }
+        return try {
+            withContext(Dispatchers.IO) { open.syncMail(carrier, now()) }
+        } catch (e: CoreException) {
+            Log.w("Nexus", "Mail round failed: ${e.message}")
+            MailReport(changed = false, pending = false, grace = false, failed = true)
+        } finally {
+            withContext(NonCancellable + dispatcher) { tryRefresh() }
+        }
+    }
+
     /** Returns the friend's total for the day. */
     suspend fun addGatewayUse(peerId: String, day: Long, bytes: Int) =
         withContext(dispatcher) { opened().addGatewayUse(peerId, day, bytes.toUInt()).toLong() }
@@ -184,11 +212,13 @@ class NexusCoreRepository(
     private fun publish() {
         val (chatRecords, status) = records ?: return
         val near = neighbours.value.associateBy { it.peerId }
+        val online = status.peers.filter { it.reach == Reach.INTERNET_SYNC }.map { it.id }.toSet()
         val relayed = neighbours.value.flatMap { it.relaysFor }.toSet()
         chats.value = chatRecords.map { chat ->
             val route = when {
                 chat.peerId in near -> Route.Direct
                 chat.peerId in relayed -> Route.Relayed
+                chat.peerId in online -> Route.Internet
                 else -> Route.Queued
             }
             chat.toChat(route, near[chat.peerId])

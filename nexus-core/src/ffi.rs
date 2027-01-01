@@ -4,6 +4,7 @@
 mod files;
 mod friends;
 mod link;
+mod mail;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -20,6 +21,7 @@ use crate::shard::ShardError;
 use files::{FileRecord, Part};
 use friends::StrangerRecord;
 use link::Link;
+use mail::{Links, Mail, Reach};
 
 const MESSAGE_TTL_MS: u32 = 7 * 24 * 60 * 60 * 1_000;
 const MESSAGE_PRIORITY: u8 = 100;
@@ -61,6 +63,8 @@ pub enum CoreError {
     NotNearby,
     #[error("the link to the gateway is gone")]
     NoTunnel,
+    #[error("the DHT cannot be reached")]
+    NoDht,
     #[error("a file needs 1 byte to 16 MB")]
     InvalidFile,
     #[error(
@@ -118,6 +122,7 @@ pub struct PeerRecord {
     pub name: String,
     /// Chance from 0 to 1 that a message handed to the mesh gets there.
     pub predictability: f64,
+    pub reach: Reach,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -172,7 +177,7 @@ pub fn device_limits(profile: DeviceProfile) -> DeviceLimits {
 
 /// Both databases and this device's identity. Calls block, so keep them off the main thread.
 /// Locks are always taken in this order: a link's own state, `private`, `shared`, `routes`,
-/// `met`.
+/// `met`. `links` and `mail` come last, and never together.
 #[derive(uniffi::Object)]
 pub struct Core {
     private: Mutex<PrivateDb>,
@@ -186,6 +191,8 @@ pub struct Core {
     met: Mutex<HashMap<PeerId, String>>,
     /// Goes up when links should tell the other side our name and who our friends are again.
     profile_version: AtomicU32,
+    links: Mutex<Links>,
+    mail: Mutex<Mail>,
 }
 
 /// A panic elsewhere must not lock the user out; SQLite has already rolled back.
@@ -225,6 +232,8 @@ impl Core {
             gateway: AtomicBool::new(false),
             met: Mutex::default(),
             profile_version: AtomicU32::new(1),
+            links: Mutex::new(Links::new(now)),
+            mail: Mutex::default(),
             private: Mutex::new(private),
             shared: Mutex::new(shared),
             identity,
@@ -353,17 +362,22 @@ impl Core {
 
     pub fn status(&self, now: i64) -> Result<StatusRecord> {
         let private = lock(&self.private);
+        let trusted: Vec<_> = private.peers()?;
+        let reach: HashMap<_, _> = trusted
+            .iter()
+            .map(|p| (p.id, self.reach(&p.id, now)))
+            .collect();
         let shared = lock(&self.shared);
         let mut routes = lock(&self.routes);
         routes.age(now);
-        let peers = private
-            .peers()?
+        let peers = trusted
             .into_iter()
             .filter(|p| p.trusted)
             .map(|p| PeerRecord {
                 id: to_hex(&p.id),
                 name: p.display_name,
                 predictability: routes.predictability(&p.id),
+                reach: reach[&p.id],
             })
             .collect();
         let mut gateways = Vec::new();

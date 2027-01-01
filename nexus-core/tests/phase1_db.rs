@@ -108,6 +108,8 @@ fn databases_are_isolated() {
             "files",
             "friend_requests",
             "gateway_use",
+            "mail_received",
+            "mail_state",
             "file_parts"
         ])
     );

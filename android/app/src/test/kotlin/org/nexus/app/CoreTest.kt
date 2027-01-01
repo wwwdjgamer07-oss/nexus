@@ -2,15 +2,19 @@ package org.nexus.app
 
 import java.io.DataInputStream
 import java.io.File
+import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.security.MessageDigest
 import java.time.LocalDate
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -20,6 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -55,12 +60,15 @@ import org.nexus.app.core.ffi.WifiOffer
 import org.nexus.app.core.ffi.isContactCode
 import org.nexus.app.core.searchChats
 import org.nexus.app.mesh.CallPath
+import org.nexus.app.mesh.Dht
 import org.nexus.app.mesh.GATEWAY_BYTES_PER_DAY
 import org.nexus.app.mesh.Gateway
 import org.nexus.app.mesh.Mesh
 import org.nexus.app.mesh.PROXY_PORT
 import org.nexus.app.mesh.Pipe
+import org.nexus.app.mesh.RelayState
 import org.nexus.app.mesh.SocketPipe
+import org.nexus.app.mesh.WorldRelay
 import org.nexus.app.mesh.isPublic
 import org.nexus.app.mesh.parseTarget
 import org.nexus.app.mesh.sameNetwork
@@ -761,6 +769,81 @@ class CoreTest {
             client.use(false)
             server.close()
         }
+    }
+
+    /** Stands in for the public DHT. */
+    private class FakeDht : Dht {
+        val items = ConcurrentHashMap<String, ByteArray>()
+        val seen = CopyOnWriteArrayList<ByteArray>()
+
+        override fun perform(request: ByteArray): ByteArray? {
+            seen += request
+            val rest = request.drop(1).toByteArray()
+            when (request[0].toInt()) {
+                2 -> items[rest.copyOf(32).toHexString()] = rest.copyOfRange(32, rest.size)
+                3 -> items[MessageDigest.getInstance("SHA-1").digest("${rest.size}:".toByteArray() + rest).toHexString()] = rest
+                else -> return items[rest.toHexString()] ?: ByteArray(0)
+            }
+            return ByteArray(0)
+        }
+
+        override fun close() = Unit
+    }
+
+    @Test
+    fun offlinePhonesReachEachOtherThroughTwoGateways() = runBlocking<Unit> {
+        val (alice, bob, aliceGate, bobGate) = List(4) { start() }
+        val dht = FakeDht()
+        val (none, yes) = MutableStateFlow(false) to MutableStateFlow(true)
+        fun gateway(phone: Phone, shares: Boolean) =
+            Gateway(scope, phone.repo, phone.mesh, if (shares) yes else none, MutableStateFlow(shares), { dht }) { _, _ -> throw IOException("no web here") }
+        gateway(aliceGate, true)
+        gateway(bobGate, true)
+        val relays = listOf(alice, bob).map {
+            WorldRelay(scope, it.repo, gateway(it, false), none, MutableStateFlow(true), yes, 300.milliseconds) { error("has no internet of its own") }
+        }
+        fun texts(phone: Phone) = phone.repo.chats.value.flatMap { it.messages }.map { it.text }
+        suspend fun Phone.say(to: String, text: String) = repo.send(repo.chats.value.single { it.name == to }.id, text)
+
+        for ((phone, gate) in listOf(alice to aliceGate, bob to bobGate)) {
+            befriend(phone, gate)
+            connect(phone, gate)
+        }
+        alice.repo.addContact(bob.repo.contactCode(), "Far Bob")
+        bob.repo.addContact(alice.repo.contactCode(), "Far Alice")
+        relays.forEach { relay -> relay.state.until { it == RelayState.Friend } }
+
+        for (n in 1..3) alice.say("Far Bob", "secret $n")
+        alice.repo.chats.until { chats -> chats.single { it.name == "Far Bob" }.route == Route.Internet }
+        bob.say("Far Alice", "secret answer") // also makes Bob look at once
+        withTimeout(60_000) {
+            while (texts(bob).size < 4 || texts(alice).size < 4) {
+                delay(500)
+                alice.repo.written.update { it + 1 }
+                bob.repo.written.update { it + 1 }
+            }
+            // The confirmations travel back the same way.
+            while (alice.repo.chats.value.single { it.name == "Far Bob" }.messages.any { it.mine && it.delivery != Delivery.DELIVERED }) {
+                delay(500)
+                listOf(alice, bob).forEach { phone -> phone.repo.written.update { it + 1 } }
+            }
+        }
+
+        // Neither the gateways nor the DHT could read or attribute anything.
+        assertTrue(texts(aliceGate).isEmpty() && texts(bobGate).isEmpty())
+        val ids = listOf(alice, bob).map { phone -> phone.repo.contactCode().substringAfter(':').take(64) }
+        for (request in dht.seen) {
+            assertFalse(request.decodeToString().contains("secret"))
+            assertTrue(ids.none { it in request.toHexString() })
+        }
+
+        // Back in range: the mesh takes over, and nothing arrives twice.
+        connect(alice, bob)
+        alice.repo.chats.until { chats -> chats.single { it.name == "Far Bob" }.route == Route.Direct }
+        alice.say("Far Bob", "near again")
+        bob.repo.chats.until { "near again" in texts(bob) }
+        assertEquals(listOf("near again", "secret 1", "secret 2", "secret 3", "secret answer"), texts(bob).sorted())
+        assertEquals(5, texts(alice).size)
     }
 
     @Test

@@ -84,6 +84,7 @@ fun Pill(text: String, @DrawableRes icon: Int? = null, warn: Boolean = false) {
 fun RoutePill(route: Route) = when (route) {
     Route.Direct -> Pill("Direct", R.drawable.ic_sent)
     Route.Relayed -> Pill("Relayed", R.drawable.ic_mesh)
+    Route.Internet -> Pill("Over the internet", R.drawable.ic_lock)
     Route.Queued -> Pill("Queued offline", R.drawable.ic_queued, warn = true)
 }
 

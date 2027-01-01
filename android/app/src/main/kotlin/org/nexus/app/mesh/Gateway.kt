@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -45,6 +46,13 @@ private const val MAX_STREAMS = 8
 private const val CHUNK = 16 * 1024
 private const val SAVE_EVERY = 256_000
 
+/** Instead of a host: the stream carries requests to the DHT, one answer each. */
+private const val DHT_TARGET = "dht"
+
+/** About what one request costs the gateway, as the DHT asks dozens of computers. */
+private const val DHT_BYTES = 20_000
+private val DHT_TIMEOUT = 60.seconds
+
 /** Fixed, because people type it into other apps. */
 const val PROXY_PORT = 47_822
 private const val IDLE_MS = 5 * 60_000
@@ -71,6 +79,7 @@ class Gateway(
     online: Flow<Boolean>,
     /** What the user chose. Kept by the caller. */
     val sharing: MutableStateFlow<Boolean>,
+    private val openDht: () -> Dht = ::OwnDht,
     private val connect: (host: String, port: Int) -> Socket,
 ) {
     /** One TCP connection. [toGateway] is the direction in which this phone sends. */
@@ -163,6 +172,7 @@ class Gateway(
     private suspend fun serve(stream: Stream, target: String) {
         val budget = budgets.getOrPut(stream.peerId) { Budget() }
         try {
+            if (target == DHT_TARGET) return serveDht(stream, budget)
             val (host, port) = parseTarget(target) ?: return
             if (!allow(budget, stream.peerId, 0)) return
             val socket = connect(host, port)
@@ -178,6 +188,19 @@ class Gateway(
             finish(stream)
             countUsers()
             budget.lock.withLock { save(budget, stream.peerId) }
+        }
+    }
+
+    /** Requests are sealed, signed and the same for everybody: nothing here could be read or changed. Rust checks them. */
+    private suspend fun serveDht(stream: Stream, budget: Budget) {
+        if (!allow(budget, stream.peerId, 0) || !send(stream.key, TunnelKind.ACK)) return
+        openDht().use { dht ->
+            while (true) {
+                val request = withTimeoutOrNull(DHT_TIMEOUT) { stream.incoming.receiveCatching().getOrNull() } ?: break
+                if (!allow(budget, stream.peerId, DHT_BYTES)) break
+                val answer = dht.perform(request)?.let { byteArrayOf(1) + it } ?: byteArrayOf(0)
+                if (!send(stream.key, TunnelKind.DATA, answer)) break
+            }
         }
     }
 
@@ -293,20 +316,44 @@ class Gateway(
         }
     }
 
+    /** To the friend who shares internet. The caller finishes it. */
+    private fun newStream(): Stream? {
+        val peerId = core.mesh.value?.gateway?.takeIf { it.usable }?.id
+        val pipe = peerId?.let(mesh::pipe) ?: return null
+        return Stream(Key(pipe, nextStream.getAndIncrement().toUInt(), true), peerId).also { streams[it.key] = it }
+    }
+
+    private suspend fun open(stream: Stream, target: String) = send(stream.key, TunnelKind.OPEN, target.toByteArray()) &&
+        withTimeoutOrNull(OPEN_TIMEOUT) { stream.acks.receiveCatching().getOrNull() } != null
+
+    /** The DHT over a friend's internet. Opens with the first request. */
+    fun friendsDht() = object : Dht {
+        private val stream = lazy { newStream() }
+        private var ready = false
+
+        override fun perform(request: ByteArray): ByteArray? = runBlocking {
+            val stream = stream.value ?: return@runBlocking null
+            if (!ready && !open(stream, DHT_TARGET)) return@runBlocking null
+            ready = true
+            if (!send(stream.key, TunnelKind.DATA, request)) return@runBlocking null
+            val answer = withTimeoutOrNull(DHT_TIMEOUT) { stream.incoming.receiveCatching().getOrNull() }
+            answer?.takeIf { it.isNotEmpty() && it[0] == 1.toByte() }?.drop(1)?.toByteArray()
+        }
+
+        override fun close() {
+            if (stream.isInitialized()) stream.value?.let(::finish)
+        }
+    }
+
     private suspend fun tunnel(client: Socket) {
         fun answer(line: String) = client.getOutputStream().write("HTTP/1.1 $line\r\n\r\n".toByteArray())
         client.soTimeout = 10_000
         val input = client.getInputStream().buffered()
         val target = connectTarget(readHead(input)) ?: return answer("403 Only HTTPS")
-        val peerId = core.mesh.value?.gateway?.takeIf { it.usable }?.id
-        val pipe = peerId?.let(mesh::pipe) ?: return answer("503 No gateway in reach")
-        val stream = Stream(Key(pipe, nextStream.getAndIncrement().toUInt(), true), peerId)
+        val stream = newStream() ?: return answer("503 No gateway in reach")
         stream.socket = client
-        streams[stream.key] = stream
         try {
-            val open = send(stream.key, TunnelKind.OPEN, target.toByteArray()) &&
-                withTimeoutOrNull(OPEN_TIMEOUT) { stream.acks.receiveCatching().getOrNull() } != null
-            if (!open) return answer("502 The gateway cannot connect")
+            if (!open(stream, target)) return answer("502 The gateway cannot connect")
             answer("200 Connected")
             carry(stream, client, input) { true }
         } finally {

@@ -21,6 +21,7 @@ const PRIVATE_MIGRATIONS: &[&str] = &[
     include_str!("migrations/private_003.sql"),
     include_str!("migrations/private_004.sql"),
     include_str!("migrations/private_005.sql"),
+    include_str!("migrations/private_006.sql"),
 ];
 const SHARED_MIGRATIONS: &[&str] = &[
     include_str!("migrations/shared_001.sql"),
@@ -108,6 +109,7 @@ macro_rules! text_enum {
 
 // Below the macro it uses.
 mod files;
+mod mail;
 
 text_enum!(DeviceTier { Low => "Low", Mid => "Mid", High => "High" });
 text_enum!(PowerMode {
@@ -1005,6 +1007,10 @@ impl SharedDb {
     }
 
     /// Files wait while the device saves power; messages do not.
+    pub fn limits(&self) -> crate::device::DeviceLimits {
+        self.profile.limits()
+    }
+
     pub fn files_paused(&self) -> bool {
         self.profile.power_mode == PowerMode::Conservation
     }

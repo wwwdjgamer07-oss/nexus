@@ -22,7 +22,7 @@ data class Device(val readings: DeviceReadings, val profile: DeviceProfile, val 
     val paused get() = profile.powerMode == PowerMode.CONSERVATION
 }
 
-enum class Route { Direct, Relayed, Queued }
+enum class Route { Direct, Relayed, Internet, Queued }
 
 data class Message(
     val id: String,

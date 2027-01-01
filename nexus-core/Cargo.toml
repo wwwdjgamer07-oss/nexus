@@ -20,9 +20,11 @@ chacha20poly1305 = "0.11"
 ed25519-dalek = "3"
 getrandom = "0.4"
 hkdf = "0.13.0"
+mainline = { version = "8", default-features = false, features = ["node"] }
 reed-solomon-erasure = "6"
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
+sha1_smol = "1"
 sha2 = "0.11"
 snow = "0.10"
 thiserror = "2"

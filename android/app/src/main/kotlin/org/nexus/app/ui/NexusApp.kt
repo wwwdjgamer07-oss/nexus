@@ -50,6 +50,7 @@ import org.nexus.app.core.MeshViewModel
 import org.nexus.app.core.ffi.maxFileBytes
 import org.nexus.app.mesh.Gateway
 import org.nexus.app.mesh.MeshWifi
+import org.nexus.app.mesh.WorldRelay
 import org.nexus.app.mesh.granted
 import org.nexus.app.ui.ai.CommunityAiScreen
 import org.nexus.app.ui.calls.CallActions
@@ -76,6 +77,7 @@ private enum class Tab(val label: String, @DrawableRes val icon: Int) {
 fun NexusApp(
     core: CoreRepository,
     gateway: Gateway,
+    relay: WorldRelay,
     meshWifi: MeshWifi,
     deviceVm: DeviceViewModel,
     mesh: MeshSwitch,
@@ -181,7 +183,7 @@ fun NexusApp(
                 onCall = { video -> chat.peerId?.let { callActions.start(it, video) } },
             )
         } else {
-            device?.let { Tabs(core, gateway, meshWifi, mesh, onMesh, tab, { tab = it }, chats.count { c -> c.unread > 0 || c.request }, it, deviceVm, chatsVm, theme, onTheme, { sharing = true }, draft, { d -> draft = d }, { if (context.granted(Manifest.permission.CAMERA)) scanning = true else askCamera.launch(Manifest.permission.CAMERA) }, copied, onCopied) { c -> openChat = c } }
+            device?.let { Tabs(core, gateway, relay, meshWifi, mesh, onMesh, tab, { tab = it }, chats.count { c -> c.unread > 0 || c.request }, it, deviceVm, chatsVm, theme, onTheme, { sharing = true }, draft, { d -> draft = d }, { if (context.granted(Manifest.permission.CAMERA)) scanning = true else askCamera.launch(Manifest.permission.CAMERA) }, copied, onCopied) { c -> openChat = c } }
         }
     }
     if (call != null) CallScreen(call, media, device?.paused == true, callActions)
@@ -191,6 +193,7 @@ fun NexusApp(
 private fun Tabs(
     core: CoreRepository,
     gateway: Gateway,
+    relay: WorldRelay,
     meshWifi: MeshWifi,
     mesh: MeshSwitch,
     onMesh: (Boolean) -> Unit,
@@ -236,7 +239,7 @@ private fun Tabs(
                 Tab.Chats -> ChatsScreen(chatsVm, device, mesh, onMesh, onShare, draft, onDraft, onScan, copied, onCopied, onOpenChat)
                 Tab.Mesh -> MeshScreen(viewModel { MeshViewModel(core) }, gateway, meshWifi, device, mesh, onMesh)
                 Tab.Ai -> CommunityAiScreen(viewModel { CommunityAiViewModel(core) }, device)
-                Tab.Settings -> SettingsScreen(deviceVm, device, theme, onTheme, onShare)
+                Tab.Settings -> SettingsScreen(deviceVm, relay, device, theme, onTheme, onShare)
             }
         }
     }

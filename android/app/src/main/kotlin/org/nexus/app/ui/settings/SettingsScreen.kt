@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.nexus.app.core.Device
 import org.nexus.app.core.DeviceViewModel
+import org.nexus.app.mesh.RelayState
+import org.nexus.app.mesh.WorldRelay
 import org.nexus.app.ui.Fact
 import org.nexus.app.ui.ScreenTitle
 import org.nexus.app.ui.Section
@@ -38,7 +40,7 @@ import org.nexus.app.ui.theme.LightPalette
 import org.nexus.app.ui.theme.NexusTheme
 
 @Composable
-fun SettingsScreen(vm: DeviceViewModel, device: Device, theme: NexusTheme, onTheme: (NexusTheme) -> Unit, onShare: () -> Unit) {
+fun SettingsScreen(vm: DeviceViewModel, relay: WorldRelay, device: Device, theme: NexusTheme, onTheme: (NexusTheme) -> Unit, onShare: () -> Unit) {
     val simulated by vm.simulateLowBattery.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 12.dp), Arrangement.spacedBy(12.dp)) {
         ScreenTitle("Settings")
@@ -65,6 +67,42 @@ fun SettingsScreen(vm: DeviceViewModel, device: Device, theme: NexusTheme, onThe
                     }
                 }
             }
+        }
+
+        Section("Internet") {
+            val on by relay.on.collectAsStateWithLifecycle()
+            val state by relay.state.collectAsStateWithLifecycle()
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(on, role = Role.Switch) { relay.on.value = it },
+                Arrangement.spacedBy(12.dp),
+                Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Worldwide relay (DHT)")
+                    Text(
+                        when (state) {
+                            RelayState.Off -> "Off"
+                            RelayState.Paused -> "Paused while saving battery"
+                            RelayState.NoInternet -> "Waiting for internet, here or on a friend's phone nearby"
+                            RelayState.Own -> "On"
+                            RelayState.Friend -> "On, through a friend's phone"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(on, onCheckedChange = null)
+            }
+            Text(
+                "Friends out of range get your texts through the public BitTorrent network, if they turn this on too. Texts are encrypted, and " +
+                    "the place where they wait changes daily. Computers in that network see an internet address, like every website does: yours, or that of " +
+                    "the friend whose internet you use. Texts wait there for about 2 hours and are renewed while this phone is online. Files, photos and voice notes still need the mesh.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         Section("Share Nexus offline") {
@@ -108,7 +146,7 @@ fun SettingsScreen(vm: DeviceViewModel, device: Device, theme: NexusTheme, onThe
                 Switch(simulated, onCheckedChange = null)
             }
             Text(
-                "Messages are encrypted on this phone. They travel straight to nearby phones, never through a server.",
+                "Messages are encrypted on this phone. They travel from phone to phone, never through a server of ours.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -360,6 +360,9 @@ struct State {
     introduced: u32,
     /// The other side thinks that we are a gateway.
     gateway_told: bool,
+    /// Who is at the other end, once that is proven.
+    linked: Option<PeerId>,
+    last_used: i64,
 }
 
 #[derive(uniffi::Object)]
@@ -373,6 +376,7 @@ impl Link {
     /// Feeds one received packet. After an error the link is dead; close the connection.
     pub fn receive(&self, packet: Vec<u8>, now: i64) -> Result<LinkUpdate> {
         let mut state = lock(&self.state);
+        state.last_used = now;
         let result = self.handle_packet(&mut state, &packet, now);
         if result.is_err() {
             state.phase = Phase::Broken;
@@ -395,6 +399,7 @@ impl Link {
     /// [`Self::receive`], after queueing a message, and every so often for retries.
     pub fn next_packet(&self, now: i64) -> Result<Option<Vec<u8>>> {
         let mut state = lock(&self.state);
+        state.last_used = now;
         let result = self.next(&mut state, now);
         if result.is_err() {
             state.phase = Phase::Broken;
@@ -470,6 +475,15 @@ impl Link {
     }
 }
 
+impl Drop for Link {
+    fn drop(&mut self) {
+        let state = lock(&self.state);
+        if let Some(peer) = state.linked {
+            self.core.link_closed(peer, state.last_used);
+        }
+    }
+}
+
 impl Link {
     pub(super) fn open(core: Arc<Core>, initiator: bool, max_packet: u32) -> Result<Arc<Self>> {
         let mut state = State {
@@ -494,6 +508,8 @@ impl Link {
             tunnel_out: VecDeque::new(),
             introduced: 0,
             gateway_told: false,
+            linked: None,
+            last_used: 0,
         };
         let handshake = if initiator {
             let mut handshake = Handshake::initiator(&core.identity)?;
@@ -539,8 +555,10 @@ impl Link {
                 if session.remote() == self.core.identity.peer_id() {
                     return Err(CoreError::Protocol);
                 }
+                self.core.link_opened(session.remote());
+                state.linked = Some(session.remote());
                 state.phase = Phase::Open(Box::new(session));
-                Ok(false)
+                Ok(true)
             }
             Phase::Open(mut session) => {
                 let frame = session.decrypt(&message)?;
