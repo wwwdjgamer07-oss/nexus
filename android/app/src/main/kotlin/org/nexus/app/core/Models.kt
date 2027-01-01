@@ -4,6 +4,7 @@ import org.nexus.app.core.ffi.Delivery
 import org.nexus.app.core.ffi.DeviceLimits
 import org.nexus.app.core.ffi.DeviceProfile
 import org.nexus.app.core.ffi.FileRecord
+import org.nexus.app.core.ffi.FriendRequest
 import org.nexus.app.core.ffi.PowerMode
 
 /** What Android reports. Rust derives the tier, power mode and limits from it. */
@@ -43,6 +44,8 @@ data class Chat(
     val peerId: String?,
     /** Connected over Wi-Fi, which calls need. */
     val onWifi: Boolean,
+    /** From somebody who is not a friend yet. */
+    val request: Boolean = false,
 )
 
 /** Fastest first. */
@@ -71,12 +74,16 @@ data class Neighbour(val peerId: String, val radios: List<Radio>, val rssiDbm: I
 /** `link` is null while out of range. `chance` is how likely they get a message anyway, 0 to 1. */
 data class Contact(val name: String, val keyPrefix: String, val link: Neighbour?, val relayed: Boolean, val chance: Double)
 
-data class Gateway(val name: String, val keyPrefix: String, val hops: Int, val trusted: Boolean, val expiresAt: Long)
+/** Nearby, but not a friend. They chose the [name] themselves; it may be empty. */
+data class Stranger(val link: Neighbour, val name: String, val request: FriendRequest?)
+
+/** [usable] means a friend, connected right now. */
+data class Gateway(val id: String, val usable: Boolean, val name: String, val keyPrefix: String, val hops: Int, val trusted: Boolean, val expiresAt: Long)
 
 data class MeshState(
     val contacts: List<Contact>,
     /** Connected devices that are not contacts. They relay messages but cannot read them. */
-    val strangers: List<Neighbour>,
+    val strangers: List<Stranger>,
     val radios: Map<Radio, RadioState>,
     val gateway: Gateway?,
     val queuedMessages: Int,

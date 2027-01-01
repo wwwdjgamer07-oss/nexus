@@ -128,6 +128,33 @@ class NexusCoreRepository(
 
     override suspend fun contactCode() = withContext(dispatcher) { opened().contactCode() }
 
+    override suspend fun ownName() = withContext(dispatcher) { opened().ownName() }
+
+    override suspend fun setOwnName(name: String) {
+        change { it.setOwnName(name) }
+        outgoing.update { it + 1 }
+    }
+
+    override suspend fun requestFriend(peerId: String) {
+        change { it.requestFriend(peerId, now()) }
+        outgoing.update { it + 1 }
+    }
+
+    override suspend fun declineFriend(peerId: String) = change { it.declineFriend(peerId) }
+
+    /** Whether friends may use this phone's internet. Waits until storage is open. */
+    suspend fun setGateway(on: Boolean) {
+        device.first { it != null }
+        withContext(dispatcher) { opened().setGateway(on) }
+        outgoing.update { it + 1 }
+    }
+
+    /** Returns the friend's total for the day. */
+    suspend fun addGatewayUse(peerId: String, day: Long, bytes: Int) =
+        withContext(dispatcher) { opened().addGatewayUse(peerId, day, bytes.toUInt()).toLong() }
+
+    suspend fun gatewayUse(day: Long) = withContext(dispatcher) { opened().gatewayUse(day).toLong() }
+
     // shortcut: no model yet, replace when the on-device model is added
     override suspend fun ask(question: String, repo: Repo) =
         Answer(question, "The on-device model is not connected yet, so there is no answer.", emptyList(), repo)
@@ -173,15 +200,18 @@ class NexusCoreRepository(
 private fun ChatRecord.toChat(route: Route, link: Neighbour?) = Chat(
     id, name, route, unread.toInt(),
     messages.map { Message(it.id, it.mine, it.text, it.sentAt, it.delivery, it.file) },
-    peerId, link?.radios.orEmpty().any { it != Radio.Ble },
+    peerId, link?.radios.orEmpty().any { it != Radio.Ble }, request,
 )
 
 private fun StatusRecord.toMesh(near: Map<String, Neighbour>, relayed: Set<String>, radios: Map<Radio, RadioState>) = MeshState(
     contacts = peers.map { Contact(it.name, keyPrefix(it.id), near[it.id], it.id in relayed, it.predictability) },
-    strangers = (near - peers.map { it.id }.toSet()).values.toList(),
+    strangers = (near - peers.map { it.id }.toSet()).values.map { link ->
+        val known = strangers.find { it.id == link.peerId }
+        Stranger(link, known?.name.orEmpty(), known?.request)
+    },
     radios = radios,
-    gateway = gateways.firstOrNull()?.let {
-        Gateway(it.name ?: "Unknown gateway", keyPrefix(it.id), it.hops.toInt(), it.trusted, it.expiresAt)
+    gateway = (gateways.firstOrNull { it.trusted && it.id in near } ?: gateways.firstOrNull())?.let {
+        Gateway(it.id, it.trusted && it.id in near, it.name ?: "Unknown gateway", keyPrefix(it.id), it.hops.toInt(), it.trusted, it.expiresAt)
     },
     queuedMessages = counts.queuedMessages.toInt(),
     relaying = counts.relaying.toInt(),

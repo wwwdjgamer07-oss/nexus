@@ -47,12 +47,13 @@ import org.nexus.app.core.CoreRepository
 import org.nexus.app.core.Device
 import org.nexus.app.core.DeviceViewModel
 import org.nexus.app.core.MeshViewModel
+import org.nexus.app.core.ffi.isContactCode
+import org.nexus.app.core.ffi.maxFileBytes
+import org.nexus.app.mesh.Gateway
+import org.nexus.app.mesh.granted
 import org.nexus.app.ui.ai.CommunityAiScreen
 import org.nexus.app.ui.calls.CallActions
 import org.nexus.app.ui.calls.CallScreen
-import org.nexus.app.core.ffi.isContactCode
-import org.nexus.app.core.ffi.maxFileBytes
-import org.nexus.app.mesh.granted
 import org.nexus.app.ui.chats.ChatsScreen
 import org.nexus.app.ui.chats.ContactDraft
 import org.nexus.app.ui.chats.ConversationScreen
@@ -73,6 +74,7 @@ private enum class Tab(val label: String, @DrawableRes val icon: Int) {
 @Composable
 fun NexusApp(
     core: CoreRepository,
+    gateway: Gateway,
     deviceVm: DeviceViewModel,
     mesh: MeshSwitch,
     onMesh: (Boolean) -> Unit,
@@ -142,7 +144,7 @@ fun NexusApp(
         },
         label = "conversation",
     ) { id ->
-        val chat = chats.find { it.id == id }
+        val chat = chats.find { it.id == id && !it.request }
         if (chat != null) {
             // Also covers messages that arrive while the chat is open.
             LaunchedEffect(chat.unread) { if (chat.unread > 0) chatsVm.markRead(chat.id) }
@@ -159,7 +161,7 @@ fun NexusApp(
                 onCall = { video -> chat.peerId?.let { callActions.start(it, video) } },
             )
         } else {
-            device?.let { Tabs(core, mesh, onMesh, tab, { tab = it }, chats.count { c -> c.unread > 0 }, it, deviceVm, chatsVm, theme, onTheme, { sharing = true }, draft, { d -> draft = d }, { if (context.granted(Manifest.permission.CAMERA)) scanning = true else askCamera.launch(Manifest.permission.CAMERA) }) { c -> openChat = c } }
+            device?.let { Tabs(core, gateway, mesh, onMesh, tab, { tab = it }, chats.count { c -> c.unread > 0 || c.request }, it, deviceVm, chatsVm, theme, onTheme, { sharing = true }, draft, { d -> draft = d }, { if (context.granted(Manifest.permission.CAMERA)) scanning = true else askCamera.launch(Manifest.permission.CAMERA) }) { c -> openChat = c } }
         }
     }
     if (call != null) CallScreen(call, media, device?.paused == true, callActions)
@@ -168,6 +170,7 @@ fun NexusApp(
 @Composable
 private fun Tabs(
     core: CoreRepository,
+    gateway: Gateway,
     mesh: MeshSwitch,
     onMesh: (Boolean) -> Unit,
     tab: Tab,
@@ -208,7 +211,7 @@ private fun Tabs(
         Box(Modifier.padding(inner).consumeWindowInsets(inner).imePadding()) {
             when (tab) {
                 Tab.Chats -> ChatsScreen(chatsVm, device, mesh, onMesh, onShare, draft, onDraft, onScan, onOpenChat)
-                Tab.Mesh -> MeshScreen(viewModel { MeshViewModel(core) }, device, mesh, onMesh)
+                Tab.Mesh -> MeshScreen(viewModel { MeshViewModel(core) }, gateway, device, mesh, onMesh)
                 Tab.Ai -> CommunityAiScreen(viewModel { CommunityAiViewModel(core) }, device)
                 Tab.Settings -> SettingsScreen(deviceVm, device, theme, onTheme, onShare)
             }

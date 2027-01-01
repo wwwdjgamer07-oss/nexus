@@ -48,6 +48,15 @@ const CALL_CAMERA: u8 = 9;
 const FILE_PART: u8 = 10;
 /// The pause that we answered with is over.
 const FILES_RESUMED: u8 = 11;
+/// Whether the sender wants us as a friend, then its name.
+const PROFILE: u8 = 12;
+/// The sender no longer shares its internet.
+const GATEWAY_OFF: u8 = 13;
+/// Direction and kind, stream, content. Goes last, so it never holds up a message.
+const TUNNEL: u8 = 14;
+pub(super) const MAX_TUNNEL: usize = 16 * 1024;
+/// Renewed with every hello, so it ends soon after the gateway is gone.
+const GATEWAY_LIFETIME_MS: i64 = 11 * 60_000;
 /// An offer with audio and video is about 5 kB.
 const MAX_SDP: usize = 16 * 1024;
 /// Type, outbox ID, remaining lifetime, recipient.
@@ -169,6 +178,55 @@ impl CallSignal {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum TunnelKind {
+    /// The content is the target, like `example.org:443`.
+    Open = 0,
+    /// At most one is on its way per stream and direction; the next one waits for the ACK.
+    Data = 1,
+    /// The stream is open, or the data has been passed on.
+    Ack = 2,
+    Close = 3,
+}
+
+/// One piece of a TCP connection that a friend makes through a gateway.
+/// What is inside is end-to-end TLS; the gateway only passes it on.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TunnelFrame {
+    /// Chosen by the side without internet.
+    pub stream: u32,
+    pub to_gateway: bool,
+    pub kind: TunnelKind,
+    pub data: Vec<u8>,
+}
+
+impl TunnelFrame {
+    fn to_frame(&self) -> Vec<u8> {
+        let kind = self.kind as u8 | u8::from(self.to_gateway) << 7;
+        [&[TUNNEL, kind][..], &self.stream.to_be_bytes(), &self.data].concat()
+    }
+
+    fn from_frame(mut r: Reader) -> Result<Self> {
+        let kind = r.u8()?;
+        let stream = u32::from_be_bytes(r.take()?);
+        if r.0.len() > MAX_TUNNEL {
+            return Err(CoreError::Protocol);
+        }
+        Ok(Self {
+            stream,
+            to_gateway: kind & 0x80 != 0,
+            kind: match kind & 0x7f {
+                0 => TunnelKind::Open,
+                1 => TunnelKind::Data,
+                2 => TunnelKind::Ack,
+                3 => TunnelKind::Close,
+                _ => return Err(CoreError::Protocol),
+            },
+            data: r.0.to_vec(),
+        })
+    }
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct LinkUpdate {
     /// Proven identity of the other side, once the handshake is done.
@@ -177,6 +235,8 @@ pub struct LinkUpdate {
     pub changed: bool,
     /// From a contact, over direct Wi-Fi.
     pub call: Option<CallSignal>,
+    /// To a gateway: only from a friend, and only while this phone shares its internet.
+    pub tunnel: Option<TunnelFrame>,
 }
 
 enum Phase {
@@ -215,6 +275,12 @@ struct State {
     files_turned_away: bool,
     /// Received with the current packet.
     call: Option<CallSignal>,
+    tunnel: Option<TunnelFrame>,
+    tunnel_out: VecDeque<Vec<u8>>,
+    /// The last [`Core::profile_version`] that the other side was told.
+    introduced: u32,
+    /// The other side thinks that we are a gateway.
+    gateway_told: bool,
 }
 
 #[derive(uniffi::Object)]
@@ -242,6 +308,7 @@ impl Link {
             peer_id,
             changed,
             call: state.call.take(),
+            tunnel: state.tunnel.take(),
         })
     }
 
@@ -288,6 +355,16 @@ impl Link {
         Ok(())
     }
 
+    /// Queues a piece of a gateway connection; messages and calls go first.
+    pub fn send_tunnel(&self, frame: TunnelFrame) -> Result<()> {
+        let mut state = lock(&self.state);
+        if !matches!(state.phase, Phase::Open(_)) || frame.data.len() > MAX_TUNNEL {
+            return Err(CoreError::NoTunnel);
+        }
+        state.tunnel_out.push_back(frame.to_frame());
+        Ok(())
+    }
+
     pub fn set_rssi(&self, dbm: i16) {
         lock(&self.state).rssi_dbm = dbm;
     }
@@ -322,6 +399,10 @@ impl Link {
             files_after: 0,
             files_turned_away: false,
             call: None,
+            tunnel: None,
+            tunnel_out: VecDeque::new(),
+            introduced: 0,
+            gateway_told: false,
         };
         let handshake = if initiator {
             let mut handshake = Handshake::initiator(&core.identity)?;
@@ -470,6 +551,40 @@ impl Link {
                 state.files_after = 0;
                 Ok(false)
             }
+            PROFILE => {
+                let wants_us = r.u8()? == 1;
+                let name = String::from_utf8(r.0.to_vec()).map_err(|_| CoreError::Protocol)?;
+                if name.chars().count() > super::MAX_NAME_CHARS {
+                    return Err(CoreError::Protocol);
+                }
+                let Phase::Open(session) = &state.phase else {
+                    return Err(CoreError::Protocol);
+                };
+                let key = session.remote_x25519().ok_or(CoreError::Protocol)?;
+                self.core.meet(*peer, key, wants_us, &name, now)
+            }
+            GATEWAY_OFF => {
+                r.end()?;
+                // shortcut: a third phone may repeat the old beacon until it expires, in 11 minutes
+                Ok(lock(&self.core.shared).remove_beacon(peer)?)
+            }
+            TUNNEL => {
+                let frame = TunnelFrame::from_frame(r)?;
+                let allowed = !frame.to_gateway
+                    || (lock(&self.core.private).is_trusted(peer)? && self.core.gateway_on());
+                if allowed {
+                    state.tunnel = Some(frame);
+                } else if frame.kind != TunnelKind::Close {
+                    let refusal = TunnelFrame {
+                        stream: frame.stream,
+                        to_gateway: false,
+                        kind: TunnelKind::Close,
+                        data: Vec::new(),
+                    };
+                    state.tunnel_out.push_back(refusal.to_frame());
+                }
+                Ok(false)
+            }
             kind @ CALL_OFFER..=CALL_CAMERA => {
                 // Strangers may relay for us, but must not make the phone ring.
                 if self.direct_wifi && lock(&self.core.private).is_trusted(peer)? {
@@ -566,22 +681,44 @@ impl Link {
             Phase::Open(session) => session.remote(),
             Phase::Broken => return Err(CoreError::Protocol),
         };
+        let gateway = self.core.gateway_on();
         if state
             .hello_sent_at
             .is_none_or(|at| now.saturating_sub(at) >= HELLO_INTERVAL_MS)
         {
             state.hello_sent_at = Some(now);
             self.queue_hello(state, &peer, now)?;
+            // Renews the name and the beacon below.
+            state.introduced = 0;
+            state.gateway_told &= !gateway;
         }
         if state.files_turned_away && !lock(&self.core.shared).files_paused() {
             state.files_turned_away = false;
             state.frames.push_back(vec![FILES_RESUMED]);
         }
+        let version = self.core.profile_version.load(Ordering::Relaxed);
+        if state.introduced != version {
+            state.introduced = version;
+            let (wanted, name) = self.core.introduction(&peer)?;
+            let frame = [&[PROFILE, u8::from(wanted)][..], name.as_bytes()].concat();
+            state.frames.push_back(frame);
+        }
+        if state.gateway_told != gateway {
+            state.gateway_told = gateway;
+            state.frames.push_back(if gateway {
+                self.own_beacon(now)
+            } else {
+                vec![GATEWAY_OFF]
+            });
+        }
         let frame = match state.frames.pop_front() {
             Some(frame) => frame,
             None => match self.next_message(state, &peer, now)? {
                 Some(frame) => frame,
-                None => return Ok(None),
+                None => match state.tunnel_out.pop_front() {
+                    Some(frame) => frame,
+                    None => return Ok(None),
+                },
             },
         };
         let Phase::Open(session) = &mut state.phase else {
@@ -590,6 +727,11 @@ impl Link {
         let message = session.encrypt(&frame)?;
         state.split(&message);
         Ok(state.packets.pop_front())
+    }
+
+    fn own_beacon(&self, now: i64) -> Vec<u8> {
+        let expires_at = now.saturating_add(GATEWAY_LIFETIME_MS);
+        beacon_frame(&GatewayBeacon::sign(&self.core.identity, now, expires_at))
     }
 
     fn queue_hello(&self, state: &mut State, peer: &PeerId, now: i64) -> Result<()> {
@@ -611,16 +753,7 @@ impl Link {
         }
         state.frames.push_back(hello);
         for b in shared.gateways(now)?.into_iter().take(MAX_HELLO_BEACONS) {
-            state.frames.push_back(
-                [
-                    &[BEACON][..],
-                    &b.gateway_id,
-                    &b.signature,
-                    &b.expires_at.to_be_bytes(),
-                    &b.hops.to_be_bytes(),
-                ]
-                .concat(),
-            );
+            state.frames.push_back(beacon_frame(&b));
         }
         Ok(())
     }
@@ -689,6 +822,17 @@ impl Link {
     }
 }
 
+fn beacon_frame(b: &GatewayBeacon) -> Vec<u8> {
+    [
+        &[BEACON][..],
+        &b.gateway_id,
+        &b.signature,
+        &b.expires_at.to_be_bytes(),
+        &b.hops.to_be_bytes(),
+    ]
+    .concat()
+}
+
 impl State {
     fn peer_status(&self) -> Option<PeerStatus> {
         let (battery_pct, free_buffer_bytes) = self.status?;
@@ -744,8 +888,8 @@ mod tests {
     use super::super::tests::{dir, only_message, open, profile};
     use super::*;
     use crate::crypto::Identity;
-    use crate::db::FileState;
-    use crate::device::PowerMode;
+    use crate::db::{FileState, FriendRequest};
+    use crate::device::{DeviceProfile, PowerMode};
 
     const MINUTE: i64 = 60_000;
 
@@ -919,21 +1063,195 @@ mod tests {
         assert_eq!(r.status(0).unwrap().counts.relaying, 0);
     }
 
+    fn strangers(core: &Arc<Core>) -> Vec<(String, Option<FriendRequest>)> {
+        let found = core.status(0).unwrap().strangers;
+        found.into_iter().map(|s| (s.name, s.request)).collect()
+    }
+
     #[test]
-    fn stranger_is_refused_and_retried_with_a_delay() {
+    fn strangers_become_friends_only_if_both_want_it() {
         let (a, b) = (open(&dir("s-a")), open(&dir("s-b")));
-        let chat = a.add_contact(b.contact_code(), "B".into(), 0).unwrap();
-        a.send_message(chat, "hi".into(), 0).unwrap();
+        a.set_own_name(" Al\u{202e}ice ".into()).unwrap();
+        assert!(a.set_own_name("x".repeat(65)).is_err());
+        let (la, lb) = connect(&a, &b, 500);
+        run(&la, &lb, 0);
+        assert_eq!(strangers(&b), [("Alice".into(), None)]);
+        assert!(a.chats(0).unwrap().is_empty() && b.chats(0).unwrap().is_empty());
+
+        let (id_a, id_b) = (a.identity.peer_id(), b.identity.peer_id());
+        a.request_friend(to_hex(&id_b), 0).unwrap();
+        run(&la, &lb, 0);
+        assert_eq!(strangers(&a), [("".into(), Some(FriendRequest::Sent))]);
+        assert!(a.chats(0).unwrap().is_empty());
+        let asked = b.chats(0).unwrap().remove(0);
+        assert!(asked.request && asked.name == "Alice");
+        // Not a friend yet: no answer, no place among the contacts.
+        assert!(b.send_message(asked.id, "hi".into(), 0).is_err());
+        assert!(b.status(0).unwrap().peers.is_empty());
+
+        // Declined: everything is gone, and asking again changes nothing.
+        b.decline_friend(to_hex(&id_a)).unwrap();
         let (la, lb) = connect(&a, &b, 500);
         run(&la, &lb, 0);
         assert!(b.chats(0).unwrap().is_empty());
-        assert_eq!(only_message(&a, 0).delivery, Delivery::Queued);
 
-        b.add_contact(a.contact_code(), "A".into(), 0).unwrap();
-        run(&la, &lb, 4_999);
-        assert_eq!(only_message(&a, 0).delivery, Delivery::Queued);
+        // B changes its mind.
+        b.request_friend(to_hex(&id_a), 0).unwrap();
+        run(&la, &lb, 0);
+        for core in [&a, &b] {
+            let chats = core.chats(0).unwrap();
+            assert!(chats.len() == 1 && !chats[0].request);
+            assert!(strangers(core).is_empty());
+        }
+        b.decline_friend(to_hex(&id_a)).unwrap();
+        assert_eq!(b.chats(0).unwrap().len(), 1, "a friend was deleted");
+
+        // A name chosen later replaces the placeholder, but not a name that the user gave.
+        assert_eq!(a.chats(0).unwrap()[0].name, "Nexus user");
+        for name in ["Bob", "Eve"] {
+            b.set_own_name(name.into()).unwrap();
+            run(&la, &lb, 0);
+            assert_eq!(a.chats(0).unwrap()[0].name, "Bob");
+        }
+    }
+
+    #[test]
+    fn one_scan_is_enough_and_messages_wait_as_a_request() {
+        let (a, b) = (open(&dir("q-a")), open(&dir("q-b")));
+        let chat = a.add_contact(b.contact_code(), "B".into(), 0).unwrap();
+        for i in 0..7 {
+            a.send_message(chat.clone(), format!("hi {i}"), 0).unwrap();
+        }
+        a.send_file(chat, "x.txt".into(), vec![1; 10], 0).unwrap();
+        let (la, lb) = connect(&a, &b, 500);
+        run(&la, &lb, 0);
+        let held = b.chats(0).unwrap().remove(0);
+        assert!(held.request);
+        assert_eq!(held.messages.len(), 5, "a stranger can fill the phone");
+
+        b.request_friend(to_hex(&a.identity.peer_id()), 0).unwrap();
+        run(&la, &lb, 0);
         run(&la, &lb, 5_000);
-        assert_eq!(only_message(&a, 0).delivery, Delivery::Delivered);
+        let chat = b.chats(0).unwrap().remove(0);
+        assert!(!chat.request);
+        assert_eq!(chat.messages.len(), 8);
+        b.send_message(chat.id, "hello".into(), 5_000).unwrap();
+        run(&la, &lb, 5_000);
+        assert_eq!(a.chats(0).unwrap()[0].messages.len(), 9);
+    }
+
+    #[test]
+    fn requests_from_many_strangers_are_limited() {
+        let b = open(&dir("many"));
+        for i in 0..30 {
+            b.meet([i; 32], [i; 32], true, "x", 0).unwrap();
+        }
+        assert_eq!(b.chats(0).unwrap().len(), 20);
+    }
+
+    fn tunnel(to_gateway: bool, kind: TunnelKind) -> TunnelFrame {
+        TunnelFrame {
+            stream: 7,
+            to_gateway,
+            kind,
+            data: b"example.org:443".to_vec(),
+        }
+    }
+
+    /// Like [`run`], and returns what arrived on both sides.
+    fn tunnels(a: &Link, b: &Link, now: i64) -> Vec<TunnelFrame> {
+        let mut seen = Vec::new();
+        for (from, to) in [(a, b), (b, a), (a, b)] {
+            while let Some(packet) = from.next_packet(now).unwrap() {
+                seen.extend(to.receive(packet, now).unwrap().tunnel);
+            }
+        }
+        seen
+    }
+
+    #[test]
+    fn a_gateway_serves_friends_and_only_while_it_is_on() {
+        let (a, g) = (open(&dir("g-a")), open(&dir("g-g")));
+        let (la, lg) = connect(&a, &g, 500);
+        run(&la, &lg, 0);
+        let gateways = || a.status(0).unwrap().gateways;
+        assert!(gateways().is_empty());
+        g.set_gateway(true);
+        run(&la, &lg, 0);
+        assert_eq!((gateways().len(), gateways()[0].hops), (1, 1));
+
+        let refused = TunnelFrame {
+            data: Vec::new(),
+            ..tunnel(false, TunnelKind::Close)
+        };
+        let open = tunnel(true, TunnelKind::Open);
+        la.send_tunnel(open.clone()).unwrap();
+        assert_eq!(
+            tunnels(&la, &lg, 0),
+            std::slice::from_ref(&refused),
+            "stranger"
+        );
+        befriend(&a, &g);
+        la.send_tunnel(open.clone()).unwrap();
+        assert_eq!(tunnels(&la, &lg, 0), std::slice::from_ref(&open));
+
+        // Saving power.
+        let set = |mode| {
+            let saving = DeviceProfile {
+                power_mode: mode,
+                ..profile()
+            };
+            g.set_profile(saving, 0).unwrap();
+        };
+        set(PowerMode::Conservation);
+        run(&la, &lg, 0);
+        assert!(gateways().is_empty());
+        la.send_tunnel(open.clone()).unwrap();
+        assert_eq!(tunnels(&la, &lg, 0), [refused]);
+        set(PowerMode::Balanced);
+        run(&la, &lg, 0);
+        assert_eq!(gateways().len(), 1);
+
+        // The beacon is renewed while they stay together, and ends soon after they part.
+        for now in [5 * MINUTE, 10 * MINUTE] {
+            run(&la, &lg, now);
+        }
+        assert_eq!(a.status(20 * MINUTE).unwrap().gateways.len(), 1);
+        assert!(a.status(22 * MINUTE).unwrap().gateways.is_empty());
+        let long = TunnelFrame {
+            data: vec![0; MAX_TUNNEL + 1],
+            ..open
+        };
+        assert!(la.send_tunnel(long).is_err());
+    }
+
+    #[test]
+    fn messages_go_before_gateway_traffic() {
+        let (a, g) = (open(&dir("p-a")), open(&dir("p-g")));
+        let chat = befriend(&a, &g);
+        g.set_gateway(true);
+        let (la, lg) = connect(&a, &g, 60_000);
+        run(&la, &lg, 0);
+        la.send_tunnel(tunnel(true, TunnelKind::Open)).unwrap();
+        a.send_message(chat, "hi".into(), 0).unwrap();
+        let first = la.next_packet(0).unwrap().unwrap();
+        assert_eq!(lg.receive(first, 0).unwrap().tunnel, None);
+        assert_eq!(only_message(&g, 0).text, "hi");
+    }
+
+    #[test]
+    fn gateway_use_is_counted_per_day() {
+        let path = dir("use");
+        let core = open(&path);
+        let (x, y) = ("01".repeat(32), "02".repeat(32));
+        assert_eq!(core.add_gateway_use(x.clone(), 10, 5).unwrap(), 5);
+        assert_eq!(core.add_gateway_use(x.clone(), 10, 5).unwrap(), 10);
+        assert_eq!(core.add_gateway_use(y, 10, 1).unwrap(), 1);
+        drop(core);
+        let core = open(&path);
+        assert_eq!(core.gateway_use(10).unwrap(), 11);
+        assert_eq!(core.add_gateway_use(x, 11, 3).unwrap(), 3);
+        assert_eq!(core.gateway_use(11).unwrap(), 3);
     }
 
     #[test]

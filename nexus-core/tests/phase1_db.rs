@@ -101,10 +101,13 @@ fn databases_are_isolated() {
             "peers",
             "conversations",
             "messages",
+            "own_profile",
             "private_embeddings",
             "routes",
             "key_check",
             "files",
+            "friend_requests",
+            "gateway_use",
             "file_parts"
         ])
     );

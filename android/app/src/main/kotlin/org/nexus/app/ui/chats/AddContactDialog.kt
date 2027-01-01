@@ -33,10 +33,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import java.io.IOException
+import java.io.Serializable
 import kotlinx.coroutines.launch
 import org.nexus.app.core.ChatsViewModel
 import org.nexus.app.ui.QrCode
-import java.io.Serializable
 
 /** What has been filled in so far. Survives the trip to the scanner. */
 data class ContactDraft(val name: String = "", val code: String = "") : Serializable
@@ -51,7 +52,7 @@ fun AddContactDialog(vm: ChatsViewModel, draft: ContactDraft, onDraft: (ContactD
         title = { Text("Add contact") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
-                Text("Scan your friend's code and let them scan yours. Both of you need to do this.")
+                Text("Scan your friend's code. When your phones meet, they get a request and accept it. Or they scan your code too.")
                 Button(onScan, Modifier.fillMaxWidth()) { Text("Scan QR code") }
                 OutlinedButton(onMyCode, Modifier.fillMaxWidth()) { Text("Show my code") }
                 OutlinedTextField(draft.name, { onDraft(draft.copy(name = it)) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
@@ -79,6 +80,7 @@ fun AddContactDialog(vm: ChatsViewModel, draft: ContactDraft, onDraft: (ContactD
 @Composable
 fun MyCodeSheet(code: String, onClose: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp, 0.dp, 24.dp, 24.dp),
@@ -88,7 +90,7 @@ fun MyCodeSheet(code: String, onClose: () -> Unit) {
             Text("My QR code", style = MaterialTheme.typography.titleMedium)
             if (code.isNotEmpty()) QrCode(code, "QR code with my Nexus contact code", 300.dp)
             Text(
-                "Your friend opens Chats, +, Scan QR code. Then scan theirs.",
+                "Your friend opens Chats, +, Scan QR code. Then you accept their request in Chats.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -100,8 +102,13 @@ fun MyCodeSheet(code: String, onClose: () -> Unit) {
                     if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
                 }, enabled = code.isNotEmpty()) { Text("Copy") }
                 Button({
-                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, code)
-                    context.startActivity(Intent.createChooser(send, null))
+                    scope.launch {
+                        try {
+                            context.startActivity(Intent.createChooser(context.inviteWithQr(code, invitation(code)), null))
+                        } catch (_: IOException) {
+                            Toast.makeText(context, "No space left for the picture.", Toast.LENGTH_LONG).show()
+                        }
+                    }
                 }, enabled = code.isNotEmpty()) { Text("Share") }
             }
         }

@@ -1,6 +1,7 @@
 package org.nexus.app
 
 import android.app.Application
+import androidx.core.content.edit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -14,8 +15,11 @@ import org.nexus.app.core.NexusCoreRepository
 import org.nexus.app.core.deviceReadings
 import org.nexus.app.core.ffi.DeviceTier
 import org.nexus.app.core.openCore
+import org.nexus.app.mesh.Gateway
+import org.nexus.app.mesh.Internet
 import org.nexus.app.mesh.Mesh
 import org.nexus.app.ui.chats.openedFiles
+import org.nexus.app.ui.chats.sharedQr
 
 class NexusApplication : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -30,6 +34,16 @@ class NexusApplication : Application() {
 
     val mesh by lazy { Mesh(core) }
 
+    private val prefs by lazy { getSharedPreferences("ui", MODE_PRIVATE) }
+
+    /** Off until the user turns it on. */
+    val gateway by lazy {
+        val sharing = MutableStateFlow(prefs.getBoolean("gateway", false))
+        scope.launch { sharing.collect { on -> prefs.edit { putBoolean("gateway", on) } } }
+        val internet = Internet(this)
+        Gateway(scope, core, mesh, internet.online, sharing, internet::connect)
+    }
+
     /** On while the share screen runs a hotspot. Most phones cannot do Wi-Fi Direct at the same time. */
     val hotspot = MutableStateFlow(false)
 
@@ -42,7 +56,10 @@ class NexusApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         // Files opened earlier were decrypted for other apps.
-        scope.launch(Dispatchers.IO) { openedFiles.deleteRecursively() }
+        scope.launch(Dispatchers.IO) {
+            openedFiles.deleteRecursively()
+            sharedQr.deleteRecursively()
+        }
     }
 
     val callEffects by lazy { CallEffects(this, scope, calls) }

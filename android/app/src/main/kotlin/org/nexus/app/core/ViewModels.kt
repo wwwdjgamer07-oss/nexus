@@ -70,18 +70,50 @@ class ChatsViewModel(private val core: CoreRepository) : ViewModel() {
 
     suspend fun contactCode() = core.contactCode()
 
+    suspend fun acceptFriend(peerId: String) = attempt { core.requestFriend(peerId) }
+
+    suspend fun declineFriend(peerId: String) = attempt { core.declineFriend(peerId) }
+
     suspend fun addContact(code: String, name: String) = attempt { core.addContact(code, name) }
 }
 
 fun searchChats(chats: List<Chat>, query: String): List<Chat> {
     val q = query.trim()
     return chats
+        .filter { c -> !c.request }
         .filter { c -> c.name.contains(q, true) || c.messages.any { it.text.contains(q, true) } }
         .sortedByDescending { c -> c.messages.maxOfOrNull { it.sentAt } ?: 0 }
 }
 
-class MeshViewModel(core: CoreRepository) : ViewModel() {
+class MeshViewModel(private val core: CoreRepository) : ViewModel() {
     val mesh = core.mesh
+    private val _name = MutableStateFlow("")
+
+    /** What people nearby see. Empty if not set. */
+    val name = _name.asStateFlow()
+
+    private val _key = MutableStateFlow("")
+
+    /** Start of this phone's key, for friends to compare. */
+    val key = _key.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            attempt {
+                _name.value = core.ownName()
+                _key.value = keyPrefix(core.contactCode().removePrefix("nexus:"))
+            }
+        }
+    }
+
+    suspend fun setName(name: String) = attempt {
+        core.setOwnName(name)
+        _name.value = core.ownName()
+    }
+
+    suspend fun requestFriend(peerId: String) = attempt { core.requestFriend(peerId) }
+
+    suspend fun declineFriend(peerId: String) = attempt { core.declineFriend(peerId) }
 }
 
 data class AiState(val repo: Repo = Repo.Private, val thinking: Boolean = false, val answers: List<Answer> = emptyList())

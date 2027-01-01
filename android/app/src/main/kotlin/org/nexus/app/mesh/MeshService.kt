@@ -70,6 +70,7 @@ class MeshService : Service() {
         val app = application as NexusApplication
         val core = app.core
         val mesh = app.mesh
+        app.gateway // passes connections on even if the app was never opened since the restart
         app.callEffects // rings even if the app was never opened since the restart
         val inCall = app.calls.call.map { it?.active == true }
         val saving = core.device.filterNotNull().map { it.paused }.distinctUntilChanged()

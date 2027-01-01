@@ -1,3 +1,17 @@
 /target
 /graphify-out/cache/
 /graphify-out/.*
+
+# Signing keys and secrets. Never commit these.
+*.jks
+*.keystore
+*.p12
+*.pem
+keystore.properties
+/android/keystore/
+local.properties
+.env
+.env.*
+*.apk
+*.aab
+.claude/settings.local.json

@@ -1,12 +1,16 @@
 package org.nexus.app
 
+import java.io.DataInputStream
 import java.io.File
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.time.LocalDate
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -45,18 +49,25 @@ import org.nexus.app.core.ffi.CoreException
 import org.nexus.app.core.ffi.Delivery
 import org.nexus.app.core.ffi.DeviceTier
 import org.nexus.app.core.ffi.FileState
+import org.nexus.app.core.ffi.FriendRequest
 import org.nexus.app.core.ffi.PowerMode
 import org.nexus.app.core.ffi.isContactCode
 import org.nexus.app.core.searchChats
 import org.nexus.app.mesh.CallPath
+import org.nexus.app.mesh.GATEWAY_BYTES_PER_DAY
+import org.nexus.app.mesh.Gateway
 import org.nexus.app.mesh.Mesh
+import org.nexus.app.mesh.PROXY_PORT
 import org.nexus.app.mesh.Pipe
 import org.nexus.app.mesh.SocketPipe
+import org.nexus.app.mesh.isPublic
+import org.nexus.app.mesh.parseTarget
 import org.nexus.app.mesh.sameNetwork
 import org.nexus.app.share.GuestRoom
 import org.nexus.app.share.ShareServer
 import org.nexus.app.share.wifiQr
 import org.nexus.app.ui.chats.decodeQr
+import org.nexus.app.ui.chats.invitation
 import org.nexus.app.ui.chats.isStuck
 import org.nexus.app.ui.chats.photoSize
 import org.nexus.app.ui.chats.whatsAppLink
@@ -567,9 +578,154 @@ class CoreTest {
     }
 
     @Test
+    fun invitationsCarryTheLinkOnlyOnceThereIsOne() {
+        assertTrue("https://example.org/n.apk\nMy Nexus code: nexus:ab" in invitation("nexus:ab", "https://example.org/n.apk"))
+        assertFalse("http" in invitation("nexus:ab", ""))
+    }
+
+    @Test
+    fun strangersAskAndBecomeFriends() = runBlocking {
+        val (alice, bob) = start() to start()
+        alice.repo.setOwnName("Alice")
+        connect(alice, bob)
+        val seen = bob.repo.mesh.until { it!!.strangers.singleOrNull()?.name == "Alice" }!!.strangers.single()
+        assertNull(seen.request)
+        val bobId = alice.repo.mesh.until { it!!.strangers.isNotEmpty() }!!.strangers.single().link.peerId
+        alice.repo.requestFriend(bobId)
+        val asked = bob.repo.chats.until { it.isNotEmpty() }.single()
+        assertTrue(asked.request && searchChats(listOf(asked), "").isEmpty())
+        assertEquals(FriendRequest.SENT, alice.repo.mesh.value!!.strangers.single().request)
+        bob.repo.requestFriend(asked.peerId!!)
+        val chat = alice.repo.chats.until { it.isNotEmpty() }.single()
+        alice.repo.send(chat.id, "hi")
+        bob.repo.chats.until { !it.single().request && it.single().messages.size == 1 }
+        Unit
+    }
+
+    /** Answers every connection with what it got, twice. */
+    private fun echo() = ServerSocket(0, 8, InetAddress.getLoopbackAddress()).also { server ->
+        thread(isDaemon = true) {
+            while (true) {
+                val socket = server.accept()
+                thread(isDaemon = true) {
+                    socket.use {
+                        val input = it.getInputStream()
+                        val buffer = ByteArray(8_192)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            repeat(2) { _ -> it.getOutputStream().write(buffer, 0, count) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun ask(request: String): Pair<Socket, String> {
+        val socket = Socket(InetAddress.getByName("127.0.0.1"), PROXY_PORT)
+        socket.soTimeout = 10_000
+        socket.getOutputStream().write("$request\r\n\r\n".toByteArray())
+        val answer = StringBuilder()
+        while (!answer.endsWith("\r\n\r\n")) answer.append(socket.getInputStream().read().also { check(it >= 0) }.toChar())
+        return socket to answer.lines().first()
+    }
+
+    @Test
+    fun aFriendsPhoneCarriesConnectionsToTheInternet() = runBlocking<Unit> {
+        val (alice, bob) = start() to start()
+        val server = echo()
+        val online = MutableStateFlow(true)
+        val asked = CopyOnWriteArrayList<String>()
+        fun gateway(phone: Phone) = Gateway(scope, phone.repo, phone.mesh, online, MutableStateFlow(false)) { host, port ->
+            asked += "$host:$port"
+            Socket(server.inetAddress, server.localPort)
+        }
+        val (client, sharer) = gateway(alice) to gateway(bob)
+        connect(alice, bob)
+        assertNull(client.use(true))
+        try {
+            val connect = "CONNECT example.org:443 HTTP/1.1\r\nHost: example.org"
+            assertEquals("HTTP/1.1 503 No gateway in reach", ask(connect).second)
+            sharer.sharing.value = true
+            alice.repo.mesh.until { it!!.gateway != null }
+            assertFalse("a stranger", alice.repo.mesh.value!!.gateway!!.usable)
+            befriend(alice, bob)
+            alice.repo.mesh.until { it!!.gateway?.usable == true }
+
+            assertEquals("HTTP/1.1 403 Only HTTPS", ask("GET http://example.org/ HTTP/1.1").second)
+            assertEquals("HTTP/1.1 403 Only HTTPS", ask("CONNECT example.org:22 HTTP/1.1").second)
+            val (socket, answer) = ask(connect)
+            assertEquals("HTTP/1.1 200 Connected", answer)
+            val sent = ByteArray(40_000) { it.toByte() }
+            val writer = thread { socket.getOutputStream().write(sent) }
+            val received = ByteArray(80_000)
+            DataInputStream(socket.getInputStream()).readFully(received)
+            writer.join()
+            assertEquals(sent.sumOf { it.toLong() } * 2, received.sumOf { it.toLong() })
+            assertEquals(listOf("example.org:443"), asked)
+            sharer.state.until { it.users == 1 && it.bytesToday == 120_000L }
+
+            // Stopping ends what is running, and is told at once.
+            sharer.sharing.value = false
+            assertEquals(-1, socket.getInputStream().read())
+            sharer.state.until { it.users == 0 }
+            alice.repo.mesh.until { it!!.gateway == null }
+            assertEquals("HTTP/1.1 503 No gateway in reach", ask(connect).second)
+
+            // Saving power pauses it.
+            sharer.sharing.value = true
+            alice.repo.mesh.until { it!!.gateway != null }
+            bob.readings.value = phone.copy(batteryPct = 10)
+            alice.repo.mesh.until { it!!.gateway == null }
+            bob.readings.value = phone
+            alice.repo.mesh.until { it!!.gateway != null }
+        } finally {
+            client.use(false)
+            server.close()
+        }
+    }
+
+    @Test
+    fun aGatewayStopsAtTheDailyLimit() = runBlocking<Unit> {
+        val (alice, bob) = start() to start()
+        val server = echo()
+        befriend(alice, bob)
+        fun gateway(phone: Phone, on: Boolean) = Gateway(scope, phone.repo, phone.mesh, MutableStateFlow(on), MutableStateFlow(on)) { _, _ -> Socket(server.inetAddress, server.localPort) }
+        val (client, _) = gateway(alice, false) to gateway(bob, true)
+        connect(alice, bob)
+        alice.repo.mesh.until { it!!.gateway?.usable == true }
+        // Saved earlier today, as before a restart.
+        val aliceId = bob.repo.mesh.until { it!!.contacts.single().link != null }!!.contacts.single().link!!.peerId
+        bob.repo.addGatewayUse(aliceId, LocalDate.now().toEpochDay(), GATEWAY_BYTES_PER_DAY.toInt() - 1_000)
+        assertNull(client.use(true))
+        try {
+            val (socket, answer) = ask("CONNECT example.org:443 HTTP/1.1")
+            assertEquals("HTTP/1.1 200 Connected", answer)
+            socket.getOutputStream().write(ByteArray(2_000))
+            assertEquals(-1, socket.getInputStream().read())
+        } finally {
+            client.use(false)
+            server.close()
+        }
+    }
+
+    @Test
+    fun aGatewayReachesOnlyThePublicInternet() {
+        for (bad in listOf(
+            "0.0.0.0", "10.1.2.3", "100.64.0.1", "127.0.0.1", "169.254.169.254", "172.16.0.1", "172.31.0.1", "192.168.1.1", "192.0.2.1",
+            "198.18.0.1", "224.0.0.1", "255.255.255.255", "::", "::1", "fe80::1", "fd00::1", "ff02::1", "64:ff9b::192.168.1.1", "2002:c0a8:0101::1", "2001::1",
+        )) assertFalse(bad, isPublic(InetAddress.getByName(bad)))
+        for (good in listOf("1.1.1.1", "100.128.0.1", "172.32.0.1", "192.169.0.1", "2606:4700::1111", "2001:4860::8888", "64:ff9b::1.1.1.1")) {
+            assertTrue(good, isPublic(InetAddress.getByName(good)))
+        }
+        assertEquals("a.example.org" to 443, parseTarget("a.example.org:443"))
+        for (bad in listOf("", ":443", "a.org", "a.org:80", "a.org:4430", "a b.org:443", "[::1]:443", "a@b:443", "-a.org:443")) assertNull(bad, parseTarget(bad))
+    }
+
+    @Test
     fun whatsAppLinksAreEncoded() {
-        assertEquals("https://wa.me/919876543210?text=a%20%26%20b%2B%0A%E0%A4%A8", whatsAppLink("+919876543210", "a & b+\nन"))
-        assertEquals("https://wa.me/?text=hi", whatsAppLink(null, "hi"))
+        assertEquals("https://wa.me/?text=a%20%26%20b%2B%0A%E0%A4%A8", whatsAppLink("a & b+\nन"))
     }
 
     @Test

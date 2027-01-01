@@ -1,6 +1,6 @@
 # Roadmap
 
-Ways to reach people who have not installed Nexus. The gateway bridge and Phase 6D are not built yet.
+Ways to reach people who have not installed Nexus. The webhook bridge and Phase 6D are not built yet.
 
 ## Phase 6B, built: browser chat over a local hotspot
 One phone opens a Wi-Fi hotspot and the app serves a small HTTP page on it. Anyone who
@@ -14,8 +14,14 @@ When a message is undelivered, offer to open the phone's SMS app with the text f
 (`ACTION_SENDTO`, `smsto:`). It needs no SMS permission. It must say clearly that SMS is not encrypted
 and that the mobile operator can read it.
 
-## Optional later: gateway bridge
-A node that has internet and announces itself with a `GatewayBeacon` passes messages to a webhook or
+## Built: internet gateway
+A phone with internet can pass HTTPS connections on for friends next to it. They travel inside the
+encrypted link, so no port is open, and the gateway cannot read them. Off by default, paused in
+Conservation mode, 50 MB a day and 256 kB/s for each friend, public addresses and port 443 only.
+It does not deliver Nexus messages to somebody far away: without a server, that needs Phase 6D.
+
+## Optional later: webhook bridge
+A gateway passes messages to a webhook or
 relay that its user has set up. Off by default. The user must see what leaves the mesh and where it goes.
 
 ## Phase 6D, optional: mailbox over the BitTorrent DHT (BEP 44)

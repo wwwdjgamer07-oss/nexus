@@ -2,10 +2,12 @@
 //! the 32-byte storage key, and nothing secret is ever returned.
 
 mod files;
+mod friends;
 mod link;
 
+use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use zeroize::Zeroizing;
@@ -16,6 +18,7 @@ use crate::device::{DeviceLimits, DeviceProfile, PowerMode};
 use crate::routing::RoutingTable;
 use crate::shard::ShardError;
 use files::{FileRecord, Part};
+use friends::StrangerRecord;
 use link::Link;
 
 const MESSAGE_TTL_MS: u32 = 7 * 24 * 60 * 60 * 1_000;
@@ -54,6 +57,10 @@ pub enum CoreError {
     Stalled,
     #[error("calls need a direct Wi-Fi link")]
     NoCallLink,
+    #[error("this person is no longer nearby")]
+    NotNearby,
+    #[error("the link to the gateway is gone")]
+    NoTunnel,
     #[error("a file needs 1 byte to 16 MB")]
     InvalidFile,
     #[error(
@@ -88,6 +95,8 @@ pub struct ChatRecord {
     pub peer_id: Option<String>,
     pub name: String,
     pub unread: u32,
+    /// From somebody who is not a friend yet. Accept or decline before answering.
+    pub request: bool,
     /// Oldest first.
     pub messages: Vec<MessageRecord>,
 }
@@ -107,7 +116,6 @@ pub struct MessageRecord {
 pub struct PeerRecord {
     pub id: String,
     pub name: String,
-    pub trusted: bool,
     /// Chance from 0 to 1 that a message handed to the mesh gets there.
     pub predictability: f64,
 }
@@ -125,8 +133,10 @@ pub struct GatewayRecord {
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct StatusRecord {
     pub counts: SharedCounts,
-    /// Everyone this device knows, near or not.
+    /// Every friend, near or not.
     pub peers: Vec<PeerRecord>,
+    /// People met since the start who are not friends, near or not.
+    pub strangers: Vec<StrangerRecord>,
     /// Best first.
     pub gateways: Vec<GatewayRecord>,
 }
@@ -161,7 +171,8 @@ pub fn device_limits(profile: DeviceProfile) -> DeviceLimits {
 }
 
 /// Both databases and this device's identity. Calls block, so keep them off the main thread.
-/// Locks are always taken in this order: a link's own state, `private`, `shared`, `routes`.
+/// Locks are always taken in this order: a link's own state, `private`, `shared`, `routes`,
+/// `met`.
 #[derive(uniffi::Object)]
 pub struct Core {
     private: Mutex<PrivateDb>,
@@ -169,6 +180,12 @@ pub struct Core {
     routes: Mutex<RoutingTable>,
     identity: Identity,
     battery_pct: AtomicU8,
+    /// The user shares this phone's internet, and there is some.
+    gateway: AtomicBool,
+    /// Names of everyone who connected since the start, as they gave them.
+    met: Mutex<HashMap<PeerId, String>>,
+    /// Goes up when links should tell the other side our name and who our friends are again.
+    profile_version: AtomicU32,
 }
 
 /// A panic elsewhere must not lock the user out; SQLite has already rolled back.
@@ -205,6 +222,9 @@ impl Core {
         Ok(Arc::new(Self {
             routes: Mutex::new(RoutingTable::load(&private, identity.peer_id(), now)?),
             battery_pct: AtomicU8::new(100),
+            gateway: AtomicBool::new(false),
+            met: Mutex::default(),
+            profile_version: AtomicU32::new(1),
             private: Mutex::new(private),
             shared: Mutex::new(shared),
             identity,
@@ -260,26 +280,7 @@ impl Core {
             return Err(CoreError::InvalidContact);
         }
         let private = lock(&self.private);
-        let last_seen_at = private.peer(&id)?.and_then(|p| p.last_seen_at);
-        private.put_peer(&Peer {
-            id,
-            x25519_public,
-            display_name: name.into(),
-            trusted: true,
-            last_seen_at,
-        })?;
-        lock(&self.shared).set_author_trusted(&id, true)?;
-        let chat = match private.conversation_with(&id)? {
-            Some(chat) => {
-                private.rename_conversation(&chat, name)?;
-                chat
-            }
-            None => {
-                let chat = private.new_id()?;
-                private.insert_conversation(&chat, Some(&id), name, now)?;
-                chat
-            }
-        };
+        let chat = self.befriend(&private, id, x25519_public, name, now)?;
         Ok(to_hex(&chat))
     }
 
@@ -288,6 +289,10 @@ impl Core {
         let shared = lock(&self.shared);
         let mut chats = Vec::new();
         for c in private.conversations()? {
+            let request = match &c.peer_id {
+                Some(peer) => !private.is_trusted(peer)?,
+                None => false,
+            };
             let mut messages = Vec::new();
             for (m, outbox_id) in private.messages(&c.id, MESSAGES_PER_CHAT)? {
                 // The outbox drops expired items, so a missing one was never delivered.
@@ -314,6 +319,7 @@ impl Core {
                 peer_id: c.peer_id.map(|p| to_hex(&p)),
                 name: c.title,
                 unread: c.unread,
+                request,
                 messages,
             });
         }
@@ -352,10 +358,10 @@ impl Core {
         let peers = private
             .peers()?
             .into_iter()
+            .filter(|p| p.trusted)
             .map(|p| PeerRecord {
                 id: to_hex(&p.id),
                 name: p.display_name,
-                trusted: p.trusted,
                 predictability: routes.predictability(&p.id),
             })
             .collect();
@@ -372,6 +378,7 @@ impl Core {
         }
         Ok(StatusRecord {
             counts: shared.counts(now)?,
+            strangers: self.strangers(&private)?,
             peers,
             gateways,
         })
@@ -391,13 +398,20 @@ impl Core {
         let conversation_id = private
             .conversation_with(&sender)?
             .ok_or(CoreError::UnknownSender)?;
+        let friend = private.is_trusted(&sender)?;
         if Part::is_part(&content) {
+            if !friend {
+                return Err(CoreError::UnknownSender);
+            }
             let part = Part::parse(&content).ok_or(CoreError::InvalidEnvelope)?;
             return self.receive_part(&private, sender, conversation_id, &part, now);
         }
         let (id, sent_at, body) = parse_content(&content).ok_or(CoreError::InvalidEnvelope)?;
         if private.message(&id)?.is_some() {
             return Ok(Received::Saved);
+        }
+        if !friend && !friends::fits_request(&private, &conversation_id, &body)? {
+            return Err(CoreError::UnknownSender);
         }
         private.insert_message(&Message {
             id,
@@ -429,7 +443,10 @@ fn recipient(private: &PrivateDb, chat_id: &str) -> Result<(Id, Peer)> {
         .find(|c| c.id == chat)
         .and_then(|c| c.peer_id)
         .ok_or(CoreError::UnknownChat)?;
-    let peer = private.peer(&peer)?.ok_or(CoreError::UnknownChat)?;
+    let peer = private
+        .peer(&peer)?
+        .filter(|p| p.trusted)
+        .ok_or(CoreError::UnknownChat)?;
     Ok((chat, peer))
 }
 

@@ -20,6 +20,7 @@ const PRIVATE_MIGRATIONS: &[&str] = &[
     include_str!("migrations/private_002.sql"),
     include_str!("migrations/private_003.sql"),
     include_str!("migrations/private_004.sql"),
+    include_str!("migrations/private_005.sql"),
 ];
 const SHARED_MIGRATIONS: &[&str] = &[
     include_str!("migrations/shared_001.sql"),
@@ -190,6 +191,20 @@ text_enum!(Delivery {
     Sent => "sent",
     Delivered => "delivered",
     Failed => "failed",
+});
+
+/// Where a friend request stands. Friends have none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FriendRequest {
+    Sent,
+    Received,
+    /// By us. They are not told, and cannot ask again.
+    Declined,
+}
+text_enum!(FriendRequest {
+    Sent => "sent",
+    Received => "received",
+    Declined => "declined",
 });
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -404,6 +419,98 @@ impl PrivateDb {
             })
             .optional()?
             .unwrap_or(false))
+    }
+
+    /// Empty if the user has not set one.
+    pub fn own_name(&self) -> Result<String> {
+        let sealed: Option<Vec<u8>> = self
+            .conn
+            .query_row("SELECT name FROM own_profile", [], |r| r.get(0))
+            .optional()?;
+        sealed.map_or(Ok(String::new()), |s| {
+            self.unseal_text("own_profile.name", b"", &s)
+        })
+    }
+
+    pub fn set_own_name(&self, name: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO own_profile VALUES (1, ?1)",
+            [self.seal("own_profile.name", b"", name.as_bytes())?],
+        )?;
+        Ok(())
+    }
+
+    pub fn friend_request(&self, id: &PeerId) -> Result<Option<FriendRequest>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT state FROM friend_requests WHERE peer_id = ?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn received_requests(&self) -> Result<u32> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM friend_requests WHERE state = 'received'",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// `None` once they are a friend.
+    pub fn set_friend_request(&self, id: &PeerId, state: Option<FriendRequest>) -> Result<()> {
+        match state {
+            Some(state) => self.conn.execute(
+                "INSERT OR REPLACE INTO friend_requests VALUES (?1, ?2)",
+                params![id, state],
+            )?,
+            None => self
+                .conn
+                .execute("DELETE FROM friend_requests WHERE peer_id = ?1", [id])?,
+        };
+        Ok(())
+    }
+
+    /// Deletes what a stranger sent and remembers the refusal. Never touches a friend.
+    pub fn decline_request(&self, id: &PeerId) -> Result<()> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let received = tx.execute(
+            "UPDATE friend_requests SET state = 'declined'
+             WHERE peer_id = ?1 AND state = 'received'",
+            [id],
+        )?;
+        if received > 0 {
+            tx.execute("DELETE FROM conversations WHERE peer_id = ?1", [id])?;
+            tx.execute("DELETE FROM peers WHERE id = ?1 AND trusted = 0", [id])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Adds to what a friend used of this phone's internet on `day`, and returns the day's total.
+    pub fn add_gateway_use(&self, id: &PeerId, day: i64, bytes: u32) -> Result<u64> {
+        let total: i64 = self.conn.query_row(
+            "INSERT INTO gateway_use VALUES (?1, ?2, ?3)
+             ON CONFLICT (peer_id) DO UPDATE SET
+                 bytes = excluded.bytes + CASE WHEN day = excluded.day THEN bytes ELSE 0 END,
+                 day = excluded.day
+             RETURNING bytes",
+            params![id, day, bytes],
+            |r| r.get(0),
+        )?;
+        Ok(total as u64)
+    }
+
+    /// Everybody together.
+    pub fn gateway_use(&self, day: i64) -> Result<u64> {
+        let total: i64 = self.conn.query_row(
+            "SELECT COALESCE(SUM(bytes), 0) FROM gateway_use WHERE day = ?1",
+            [day],
+            |r| r.get(0),
+        )?;
+        Ok(total as u64)
     }
 
     /// Replaces the whole routing table.
@@ -1411,6 +1518,14 @@ impl SharedDb {
         )? > 0;
         tx.commit()?;
         Ok(stored)
+    }
+
+    /// The gateway itself said that it stopped.
+    pub fn remove_beacon(&self, gateway: &PeerId) -> Result<bool> {
+        Ok(self.conn.execute(
+            "DELETE FROM gateway_beacons WHERE gateway_id = ?1",
+            [gateway],
+        )? > 0)
     }
 
     /// Live gateways: trusted ones first, since hop counts can be faked, then the nearest.

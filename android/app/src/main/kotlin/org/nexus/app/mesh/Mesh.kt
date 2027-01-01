@@ -23,6 +23,7 @@ import org.nexus.app.core.RadioState
 import org.nexus.app.core.ffi.CallSignal
 import org.nexus.app.core.ffi.CoreException
 import org.nexus.app.core.ffi.Link
+import org.nexus.app.core.ffi.TunnelFrame
 import java.io.IOException
 import java.net.InetAddress
 import kotlin.time.Duration.Companion.minutes
@@ -42,6 +43,8 @@ private val IDLE_TIMEOUT = 11.minutes
 class CallPath(val network: Network?, val local: InetAddress, val remote: InetAddress)
 
 class CallMessage(val peerId: String, val signal: CallSignal, val path: CallPath)
+
+class TunnelMessage(val peerId: String, val pipe: Pipe, val frame: TunnelFrame)
 
 /** An ordered, reliable connection to one device. Closing [packets] ends it. */
 interface Pipe {
@@ -63,7 +66,7 @@ interface Pipe {
 
 /** Runs every connection, whichever radio it came from. The protocol itself is in Rust. */
 class Mesh(private val core: NexusCoreRepository) {
-    private class Entry(val link: Link, val peerId: String, val pipe: Pipe, var relaysFor: Set<String> = emptySet()) {
+    private class Entry(val link: Link, val peerId: String, val pipe: Pipe, val wake: Channel<Unit>, var relaysFor: Set<String> = emptySet()) {
         val radio get() = pipe.radio
         val callPath get() = pipe.callPath
     }
@@ -76,6 +79,9 @@ class Mesh(private val core: NexusCoreRepository) {
 
     /** Signals from contacts. If nobody reads them, links wait. */
     val calls = Channel<CallMessage>(16)
+
+    /** Pieces of gateway connections. */
+    val tunnels = Channel<TunnelMessage>(64)
 
     /** Counted per radio: one device can be linked over several, and Bluetooth must not keep Wi-Fi out. */
     fun hasRoom(radio: Radio) = (running.value[radio] ?: 0) < maxOf(2, core.device.value?.limits?.maxConcurrentTransfers?.toInt() ?: 2)
@@ -90,6 +96,23 @@ class Mesh(private val core: NexusCoreRepository) {
     }
 
     fun isOpen(path: CallPath) = synchronized(entries) { entries.any { it.callPath === path } }
+
+    /** The fastest link to this device. */
+    fun pipe(peerId: String) = synchronized(entries) { entries.filter { it.peerId == peerId }.minByOrNull { it.radio }?.pipe }
+
+    fun isOpen(pipe: Pipe) = synchronized(entries) { entries.any { it.pipe === pipe } }
+
+    /** False if the link is gone. */
+    fun sendTunnel(pipe: Pipe, frame: TunnelFrame): Boolean = synchronized(entries) {
+        val entry = entries.find { it.pipe === pipe } ?: return false
+        try {
+            entry.link.sendTunnel(frame)
+        } catch (_: CoreException) {
+            return false
+        }
+        entry.wake.trySend(Unit)
+        true
+    }
 
     /** False if the link is gone. */
     fun sendCall(path: CallPath, signal: CallSignal): Boolean = synchronized(entries) {
@@ -156,11 +179,13 @@ class Mesh(private val core: NexusCoreRepository) {
                 known = true
                 handshakeLimit.cancel()
                 onPeer(peerId)
-                if (!add(Entry(link, peerId, pipe))) break
+                if (!add(Entry(link, peerId, pipe, wake))) break
             }
             val call = update.call
             val path = pipe.callPath
             if (call != null && path != null && peerId != null) calls.send(CallMessage(peerId, call, path))
+            val tunnel = update.tunnel
+            if (tunnel != null && peerId != null) tunnels.send(TunnelMessage(peerId, pipe, tunnel))
             if (update.changed) {
                 val relaysFor = link.relaysFor(System.currentTimeMillis()).toSet()
                 synchronized(entries) { entries.find { it.link === link }?.relaysFor = relaysFor }

@@ -771,6 +771,20 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_nexus_core_checksum_method_core_send_voice(
     ): Int
+    external fun uniffi_nexus_core_checksum_method_core_add_gateway_use(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_decline_friend(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_gateway_use(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_own_name(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_request_friend(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_set_gateway(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_set_own_name(
+    ): Int
     external fun uniffi_nexus_core_checksum_method_link_next_packet(
     ): Int
     external fun uniffi_nexus_core_checksum_method_link_receive(
@@ -778,6 +792,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_nexus_core_checksum_method_link_relays_for(
     ): Int
     external fun uniffi_nexus_core_checksum_method_link_send_call(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_link_send_tunnel(
     ): Int
     external fun uniffi_nexus_core_checksum_method_link_set_carries_messages(
     ): Int
@@ -838,6 +854,20 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_nexus_core_fn_method_core_send_voice(`ptr`: Long,`chatId`: RustBuffer.ByValue,`durationMs`: Int,`content`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_nexus_core_fn_method_core_add_gateway_use(`ptr`: Long,`peerId`: RustBuffer.ByValue,`day`: Long,`bytes`: Int,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_nexus_core_fn_method_core_decline_friend(`ptr`: Long,`peerId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_nexus_core_fn_method_core_gateway_use(`ptr`: Long,`day`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_nexus_core_fn_method_core_own_name(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_nexus_core_fn_method_core_request_friend(`ptr`: Long,`peerId`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_nexus_core_fn_method_core_set_gateway(`ptr`: Long,`on`: Byte,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_nexus_core_fn_method_core_set_own_name(`ptr`: Long,`name`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_nexus_core_fn_clone_link(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_nexus_core_fn_free_link(`handle`: Long,uniffi_out_err: Pointer, 
@@ -849,6 +879,8 @@ internal object UniffiLib {
     external fun uniffi_nexus_core_fn_method_link_relays_for(`ptr`: Long,`now`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_nexus_core_fn_method_link_send_call(`ptr`: Long,`signal`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_nexus_core_fn_method_link_send_tunnel(`ptr`: Long,`frame`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_nexus_core_fn_method_link_set_carries_messages(`ptr`: Long,`on`: Byte,uniffi_out_err: Pointer, 
     ): Unit
@@ -1042,6 +1074,27 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_nexus_core_checksum_method_core_send_voice() and 0xFFFF) != 3605) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_nexus_core_checksum_method_core_add_gateway_use() and 0xFFFF) != 9208) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_decline_friend() and 0xFFFF) != 59904) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_gateway_use() and 0xFFFF) != 14709) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_own_name() and 0xFFFF) != 27699) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_request_friend() and 0xFFFF) != 3766) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_set_gateway() and 0xFFFF) != 40356) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_set_own_name() and 0xFFFF) != 27410) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_nexus_core_checksum_method_link_next_packet() and 0xFFFF) != 20430) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1052,6 +1105,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_link_send_call() and 0xFFFF) != 32611) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_link_send_tunnel() and 0xFFFF) != 35939) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_link_set_carries_messages() and 0xFFFF) != 61676) {
@@ -1559,7 +1615,8 @@ public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
 
 /**
  * Both databases and this device's identity. Calls block, so keep them off the main thread.
- * Locks are always taken in this order: a link's own state, `private`, `shared`, `routes`.
+ * Locks are always taken in this order: a link's own state, `private`, `shared`, `routes`,
+ * `met`.
  */
 public interface CoreInterface {
     
@@ -1622,12 +1679,45 @@ public interface CoreInterface {
      */
     fun `sendVoice`(`chatId`: kotlin.String, `durationMs`: kotlin.UInt, `content`: kotlin.ByteArray, `now`: kotlin.Long)
     
+    /**
+     * Counts what a friend used on `day`, in local days since 1970, and returns their total.
+     */
+    fun `addGatewayUse`(`peerId`: kotlin.String, `day`: kotlin.Long, `bytes`: kotlin.UInt): kotlin.ULong
+    
+    fun `declineFriend`(`peerId`: kotlin.String)
+    
+    /**
+     * Bytes passed on for all friends on `day`.
+     */
+    fun `gatewayUse`(`day`: kotlin.Long): kotlin.ULong
+    
+    /**
+     * What people nearby see. Empty if not set.
+     */
+    fun `ownName`(): kotlin.String
+    
+    /**
+     * Asks somebody who is or was nearby, or accepts if they asked first.
+     */
+    fun `requestFriend`(`peerId`: kotlin.String, `now`: kotlin.Long)
+    
+    /**
+     * Whether friends next to this phone may use its internet. Conservation mode pauses it.
+     */
+    fun `setGateway`(`on`: kotlin.Boolean)
+    
+    /**
+     * Empty hides the name.
+     */
+    fun `setOwnName`(`name`: kotlin.String)
+    
     companion object
 }
 
 /**
  * Both databases and this device's identity. Calls block, so keep them off the main thread.
- * Locks are always taken in this order: a link's own state, `private`, `shared`, `routes`.
+ * Locks are always taken in this order: a link's own state, `private`, `shared`, `routes`,
+ * `met`.
  */
 open class Core: Disposable, AutoCloseable, CoreInterface
 {
@@ -1972,6 +2062,126 @@ open class Core: Disposable, AutoCloseable, CoreInterface
     
 
     
+    /**
+     * Counts what a friend used on `day`, in local days since 1970, and returns their total.
+     */
+    @Throws(CoreException::class)override fun `addGatewayUse`(`peerId`: kotlin.String, `day`: kotlin.Long, `bytes`: kotlin.UInt): kotlin.ULong {
+            return FfiConverterULong.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_add_gateway_use(
+        it,
+        
+        FfiConverterString.lower(`peerId`),
+        FfiConverterLong.lower(`day`),
+        FfiConverterUInt.lower(`bytes`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(CoreException::class)override fun `declineFriend`(`peerId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_decline_friend(
+        it,
+        
+        FfiConverterString.lower(`peerId`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Bytes passed on for all friends on `day`.
+     */
+    @Throws(CoreException::class)override fun `gatewayUse`(`day`: kotlin.Long): kotlin.ULong {
+            return FfiConverterULong.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_gateway_use(
+        it,
+        
+        FfiConverterLong.lower(`day`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * What people nearby see. Empty if not set.
+     */
+    @Throws(CoreException::class)override fun `ownName`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_own_name(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Asks somebody who is or was nearby, or accepts if they asked first.
+     */
+    @Throws(CoreException::class)override fun `requestFriend`(`peerId`: kotlin.String, `now`: kotlin.Long)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_request_friend(
+        it,
+        
+        FfiConverterString.lower(`peerId`),
+        FfiConverterLong.lower(`now`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Whether friends next to this phone may use its internet. Conservation mode pauses it.
+     */override fun `setGateway`(`on`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_set_gateway(
+        it,
+        
+        FfiConverterBoolean.lower(`on`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Empty hides the name.
+     */
+    @Throws(CoreException::class)override fun `setOwnName`(`name`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_set_own_name(
+        it,
+        
+        FfiConverterString.lower(`name`),_status)
+}
+    }
+    
+    
+
+    
 
     
 
@@ -2145,6 +2355,11 @@ public interface LinkInterface {
      * Queues a call signal; [`Self::next_packet`] sends it ahead of messages.
      */
     fun `sendCall`(`signal`: CallSignal)
+    
+    /**
+     * Queues a piece of a gateway connection; messages and calls go first.
+     */
+    fun `sendTunnel`(`frame`: TunnelFrame)
     
     /**
      * With two connections to one device, only the faster one should carry messages.
@@ -2341,6 +2556,23 @@ open class Link: Disposable, AutoCloseable, LinkInterface
 
     
     /**
+     * Queues a piece of a gateway connection; messages and calls go first.
+     */
+    @Throws(CoreException::class)override fun `sendTunnel`(`frame`: TunnelFrame)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_link_send_tunnel(
+        it,
+        
+        FfiConverterTypeTunnelFrame.lower(`frame`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * With two connections to one device, only the faster one should carry messages.
      */override fun `setCarriesMessages`(`on`: kotlin.Boolean)
         = 
@@ -2421,6 +2653,11 @@ data class ChatRecord (
     val `unread`: kotlin.UInt
     , 
     /**
+     * From somebody who is not a friend yet. Accept or decline before answering.
+     */
+    val `request`: kotlin.Boolean
+    , 
+    /**
      * Oldest first.
      */
     val `messages`: List<MessageRecord>
@@ -2444,6 +2681,7 @@ public object FfiConverterTypeChatRecord: FfiConverterRustBuffer<ChatRecord> {
             FfiConverterOptionalString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterSequenceTypeMessageRecord.read(buf),
         )
     }
@@ -2453,6 +2691,7 @@ public object FfiConverterTypeChatRecord: FfiConverterRustBuffer<ChatRecord> {
             FfiConverterOptionalString.allocationSize(value.`peerId`) +
             FfiConverterString.allocationSize(value.`name`) +
             FfiConverterUInt.allocationSize(value.`unread`) +
+            FfiConverterBoolean.allocationSize(value.`request`) +
             FfiConverterSequenceTypeMessageRecord.allocationSize(value.`messages`)
     )
 
@@ -2461,6 +2700,7 @@ public object FfiConverterTypeChatRecord: FfiConverterRustBuffer<ChatRecord> {
             FfiConverterOptionalString.write(value.`peerId`, buf)
             FfiConverterString.write(value.`name`, buf)
             FfiConverterUInt.write(value.`unread`, buf)
+            FfiConverterBoolean.write(value.`request`, buf)
             FfiConverterSequenceTypeMessageRecord.write(value.`messages`, buf)
     }
 }
@@ -2731,6 +2971,11 @@ data class LinkUpdate (
      * From a contact, over direct Wi-Fi.
      */
     val `call`: CallSignal?
+    , 
+    /**
+     * To a gateway: only from a friend, and only while this phone shares its internet.
+     */
+    val `tunnel`: TunnelFrame?
     
 ){
     
@@ -2750,19 +2995,22 @@ public object FfiConverterTypeLinkUpdate: FfiConverterRustBuffer<LinkUpdate> {
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalTypeCallSignal.read(buf),
+            FfiConverterOptionalTypeTunnelFrame.read(buf),
         )
     }
 
     override fun allocationSize(value: LinkUpdate) = (
             FfiConverterOptionalString.allocationSize(value.`peerId`) +
             FfiConverterBoolean.allocationSize(value.`changed`) +
-            FfiConverterOptionalTypeCallSignal.allocationSize(value.`call`)
+            FfiConverterOptionalTypeCallSignal.allocationSize(value.`call`) +
+            FfiConverterOptionalTypeTunnelFrame.allocationSize(value.`tunnel`)
     )
 
     override fun write(value: LinkUpdate, buf: ByteBuffer) {
             FfiConverterOptionalString.write(value.`peerId`, buf)
             FfiConverterBoolean.write(value.`changed`, buf)
             FfiConverterOptionalTypeCallSignal.write(value.`call`, buf)
+            FfiConverterOptionalTypeTunnelFrame.write(value.`tunnel`, buf)
     }
 }
 
@@ -2834,8 +3082,6 @@ data class PeerRecord (
     , 
     val `name`: kotlin.String
     , 
-    val `trusted`: kotlin.Boolean
-    , 
     /**
      * Chance from 0 to 1 that a message handed to the mesh gets there.
      */
@@ -2858,7 +3104,6 @@ public object FfiConverterTypePeerRecord: FfiConverterRustBuffer<PeerRecord> {
         return PeerRecord(
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
-            FfiConverterBoolean.read(buf),
             FfiConverterDouble.read(buf),
         )
     }
@@ -2866,14 +3111,12 @@ public object FfiConverterTypePeerRecord: FfiConverterRustBuffer<PeerRecord> {
     override fun allocationSize(value: PeerRecord) = (
             FfiConverterString.allocationSize(value.`id`) +
             FfiConverterString.allocationSize(value.`name`) +
-            FfiConverterBoolean.allocationSize(value.`trusted`) +
             FfiConverterDouble.allocationSize(value.`predictability`)
     )
 
     override fun write(value: PeerRecord, buf: ByteBuffer) {
             FfiConverterString.write(value.`id`, buf)
             FfiConverterString.write(value.`name`, buf)
-            FfiConverterBoolean.write(value.`trusted`, buf)
             FfiConverterDouble.write(value.`predictability`, buf)
     }
 }
@@ -2943,9 +3186,14 @@ data class StatusRecord (
     val `counts`: SharedCounts
     , 
     /**
-     * Everyone this device knows, near or not.
+     * Every friend, near or not.
      */
     val `peers`: List<PeerRecord>
+    , 
+    /**
+     * People met since the start who are not friends, near or not.
+     */
+    val `strangers`: List<StrangerRecord>
     , 
     /**
      * Best first.
@@ -2969,6 +3217,7 @@ public object FfiConverterTypeStatusRecord: FfiConverterRustBuffer<StatusRecord>
         return StatusRecord(
             FfiConverterTypeSharedCounts.read(buf),
             FfiConverterSequenceTypePeerRecord.read(buf),
+            FfiConverterSequenceTypeStrangerRecord.read(buf),
             FfiConverterSequenceTypeGatewayRecord.read(buf),
         )
     }
@@ -2976,13 +3225,116 @@ public object FfiConverterTypeStatusRecord: FfiConverterRustBuffer<StatusRecord>
     override fun allocationSize(value: StatusRecord) = (
             FfiConverterTypeSharedCounts.allocationSize(value.`counts`) +
             FfiConverterSequenceTypePeerRecord.allocationSize(value.`peers`) +
+            FfiConverterSequenceTypeStrangerRecord.allocationSize(value.`strangers`) +
             FfiConverterSequenceTypeGatewayRecord.allocationSize(value.`gateways`)
     )
 
     override fun write(value: StatusRecord, buf: ByteBuffer) {
             FfiConverterTypeSharedCounts.write(value.`counts`, buf)
             FfiConverterSequenceTypePeerRecord.write(value.`peers`, buf)
+            FfiConverterSequenceTypeStrangerRecord.write(value.`strangers`, buf)
             FfiConverterSequenceTypeGatewayRecord.write(value.`gateways`, buf)
+    }
+}
+
+
+
+data class StrangerRecord (
+    val `id`: kotlin.String
+    , 
+    /**
+     * Chosen by them and not verified. May be empty.
+     */
+    val `name`: kotlin.String
+    , 
+    val `request`: FriendRequest?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeStrangerRecord: FfiConverterRustBuffer<StrangerRecord> {
+    override fun read(buf: ByteBuffer): StrangerRecord {
+        return StrangerRecord(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalTypeFriendRequest.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: StrangerRecord) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterOptionalTypeFriendRequest.allocationSize(value.`request`)
+    )
+
+    override fun write(value: StrangerRecord, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterOptionalTypeFriendRequest.write(value.`request`, buf)
+    }
+}
+
+
+
+/**
+ * One piece of a TCP connection that a friend makes through a gateway.
+ * What is inside is end-to-end TLS; the gateway only passes it on.
+ */
+data class TunnelFrame (
+    /**
+     * Chosen by the side without internet.
+     */
+    val `stream`: kotlin.UInt
+    , 
+    val `toGateway`: kotlin.Boolean
+    , 
+    val `kind`: TunnelKind
+    , 
+    val `data`: kotlin.ByteArray
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTunnelFrame: FfiConverterRustBuffer<TunnelFrame> {
+    override fun read(buf: ByteBuffer): TunnelFrame {
+        return TunnelFrame(
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterTypeTunnelKind.read(buf),
+            FfiConverterByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TunnelFrame) = (
+            FfiConverterUInt.allocationSize(value.`stream`) +
+            FfiConverterBoolean.allocationSize(value.`toGateway`) +
+            FfiConverterTypeTunnelKind.allocationSize(value.`kind`) +
+            FfiConverterByteArray.allocationSize(value.`data`)
+    )
+
+    override fun write(value: TunnelFrame, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`stream`, buf)
+            FfiConverterBoolean.write(value.`toGateway`, buf)
+            FfiConverterTypeTunnelKind.write(value.`kind`, buf)
+            FfiConverterByteArray.write(value.`data`, buf)
     }
 }
 
@@ -3200,6 +3552,10 @@ sealed class CoreException(message: String): kotlin.Exception(message) {
         
         class NoCallLink(message: String) : CoreException(message)
         
+        class NotNearby(message: String) : CoreException(message)
+        
+        class NoTunnel(message: String) : CoreException(message)
+        
         class InvalidFile(message: String) : CoreException(message)
         
         class NoRoomForFile(message: String) : CoreException(message)
@@ -3236,12 +3592,14 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
             9 -> CoreException.Protocol(FfiConverterString.read(buf))
             10 -> CoreException.Stalled(FfiConverterString.read(buf))
             11 -> CoreException.NoCallLink(FfiConverterString.read(buf))
-            12 -> CoreException.InvalidFile(FfiConverterString.read(buf))
-            13 -> CoreException.NoRoomForFile(FfiConverterString.read(buf))
-            14 -> CoreException.UnknownFile(FfiConverterString.read(buf))
-            15 -> CoreException.Shard(FfiConverterString.read(buf))
-            16 -> CoreException.Storage(FfiConverterString.read(buf))
-            17 -> CoreException.Crypto(FfiConverterString.read(buf))
+            12 -> CoreException.NotNearby(FfiConverterString.read(buf))
+            13 -> CoreException.NoTunnel(FfiConverterString.read(buf))
+            14 -> CoreException.InvalidFile(FfiConverterString.read(buf))
+            15 -> CoreException.NoRoomForFile(FfiConverterString.read(buf))
+            16 -> CoreException.UnknownFile(FfiConverterString.read(buf))
+            17 -> CoreException.Shard(FfiConverterString.read(buf))
+            18 -> CoreException.Storage(FfiConverterString.read(buf))
+            19 -> CoreException.Crypto(FfiConverterString.read(buf))
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
         
@@ -3297,28 +3655,36 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
                 buf.putInt(11)
                 Unit
             }
-            is CoreException.InvalidFile -> {
+            is CoreException.NotNearby -> {
                 buf.putInt(12)
                 Unit
             }
-            is CoreException.NoRoomForFile -> {
+            is CoreException.NoTunnel -> {
                 buf.putInt(13)
                 Unit
             }
-            is CoreException.UnknownFile -> {
+            is CoreException.InvalidFile -> {
                 buf.putInt(14)
                 Unit
             }
-            is CoreException.Shard -> {
+            is CoreException.NoRoomForFile -> {
                 buf.putInt(15)
                 Unit
             }
-            is CoreException.Storage -> {
+            is CoreException.UnknownFile -> {
                 buf.putInt(16)
                 Unit
             }
-            is CoreException.Crypto -> {
+            is CoreException.Shard -> {
                 buf.putInt(17)
+                Unit
+            }
+            is CoreException.Storage -> {
+                buf.putInt(18)
+                Unit
+            }
+            is CoreException.Crypto -> {
+                buf.putInt(19)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -3452,6 +3818,47 @@ public object FfiConverterTypeFileState: FfiConverterRustBuffer<FileState> {
 
 
 
+/**
+ * Where a friend request stands. Friends have none.
+ */
+
+enum class FriendRequest {
+    
+    SENT,
+    RECEIVED,
+    /**
+     * By us. They are not told, and cannot ask again.
+     */
+    DECLINED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFriendRequest: FfiConverterRustBuffer<FriendRequest> {
+    override fun read(buf: ByteBuffer) = try {
+        FriendRequest.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FriendRequest) = 4UL
+
+    override fun write(value: FriendRequest, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 
 enum class HangupReason {
     
@@ -3563,6 +3970,51 @@ public object FfiConverterTypePowerMode: FfiConverterRustBuffer<PowerMode> {
     override fun allocationSize(value: PowerMode) = 4UL
 
     override fun write(value: PowerMode, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class TunnelKind {
+    
+    /**
+     * The content is the target, like `example.org:443`.
+     */
+    OPEN,
+    /**
+     * At most one is on its way per stream and direction; the next one waits for the ACK.
+     */
+    DATA,
+    /**
+     * The stream is open, or the data has been passed on.
+     */
+    ACK,
+    CLOSE;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTunnelKind: FfiConverterRustBuffer<TunnelKind> {
+    override fun read(buf: ByteBuffer) = try {
+        TunnelKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: TunnelKind) = 4UL
+
+    override fun write(value: TunnelKind, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -3703,6 +4155,38 @@ public object FfiConverterOptionalTypeFileRecord: FfiConverterRustBuffer<FileRec
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeTunnelFrame: FfiConverterRustBuffer<TunnelFrame?> {
+    override fun read(buf: ByteBuffer): TunnelFrame? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeTunnelFrame.read(buf)
+    }
+
+    override fun allocationSize(value: TunnelFrame?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeTunnelFrame.allocationSize(value)
+        }
+    }
+
+    override fun write(value: TunnelFrame?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeTunnelFrame.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeCallSignal: FfiConverterRustBuffer<CallSignal?> {
     override fun read(buf: ByteBuffer): CallSignal? {
         if (buf.get().toInt() == 0) {
@@ -3725,6 +4209,38 @@ public object FfiConverterOptionalTypeCallSignal: FfiConverterRustBuffer<CallSig
         } else {
             buf.put(1)
             FfiConverterTypeCallSignal.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeFriendRequest: FfiConverterRustBuffer<FriendRequest?> {
+    override fun read(buf: ByteBuffer): FriendRequest? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeFriendRequest.read(buf)
+    }
+
+    override fun allocationSize(value: FriendRequest?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeFriendRequest.allocationSize(value)
+        }
+    }
+
+    override fun write(value: FriendRequest?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeFriendRequest.write(value, buf)
         }
     }
 }
@@ -3865,6 +4381,34 @@ public object FfiConverterSequenceTypePeerRecord: FfiConverterRustBuffer<List<Pe
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypePeerRecord.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeStrangerRecord: FfiConverterRustBuffer<List<StrangerRecord>> {
+    override fun read(buf: ByteBuffer): List<StrangerRecord> {
+        val len = buf.getInt()
+        return List<StrangerRecord>(len) {
+            FfiConverterTypeStrangerRecord.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<StrangerRecord>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeStrangerRecord.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<StrangerRecord>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeStrangerRecord.write(it, buf)
         }
     }
 } fun `deviceLimits`(`profile`: DeviceProfile): DeviceLimits {

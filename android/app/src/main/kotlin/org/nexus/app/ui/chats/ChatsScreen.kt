@@ -17,10 +17,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
@@ -33,23 +35,25 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import org.nexus.app.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.nexus.app.R
 import org.nexus.app.core.Chat
 import org.nexus.app.core.ChatsViewModel
 import org.nexus.app.core.Device
 import org.nexus.app.core.Message
+import org.nexus.app.core.keyPrefix
 import org.nexus.app.ui.Avatar
 import org.nexus.app.ui.ConservationBanner
 import org.nexus.app.ui.DeviceBadge
@@ -90,7 +94,7 @@ fun ChatsScreen(
         }
     }
     invited?.let {
-        PhoneSheet(it.name, it, "Let's chat on Nexus. It works without internet, from phone to phone. Next time we meet I can give you the app. My Nexus code:\n$myCode", onShare) { invited = null }
+        PhoneSheet(it.name, it, invitation(myCode), onShare, qrCode = myCode) { invited = null }
     }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -132,7 +136,9 @@ fun ChatsScreen(
         )
         if (device.paused) ConservationBanner(device, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp))
         MeshOffNotice(mesh, { onMesh(true) }, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp))
-        if (chats.isEmpty()) {
+        val requests by vm.chats.collectAsStateWithLifecycle()
+        val waiting = requests.filter { it.request }
+        if (chats.isEmpty() && (waiting.isEmpty() || query.isNotBlank())) {
             Text(
                 if (query.isBlank()) "No chats yet. Add a contact to start one." else "Nothing matches \"${query.trim()}\".",
                 Modifier.fillMaxWidth().padding(32.dp),
@@ -141,7 +147,32 @@ fun ChatsScreen(
             )
         }
         LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
+            if (waiting.isNotEmpty() && query.isBlank()) {
+                item(key = "requests") { Text("Message requests", Modifier.padding(16.dp, 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall) }
+                items(waiting, key = { it.id }) { RequestRow(it, vm::acceptFriend, vm::declineFriend, Modifier.animateItem()) }
+            }
             items(chats, key = { it.id }) { ChatRow(it, Modifier.animateItem()) { onOpen(it.id) } }
+        }
+    }
+}
+
+/** Opening it is not possible before accepting, and the sender learns nothing until then. */
+@Composable
+private fun RequestRow(chat: Chat, onAccept: suspend (String) -> String?, onDecline: suspend (String) -> String?, modifier: Modifier) {
+    val peerId = chat.peerId ?: return
+    val scope = rememberCoroutineScope()
+    var error by remember { mutableStateOf<String?>(null) }
+    Row(modifier.fillMaxWidth().padding(16.dp, 10.dp), Arrangement.spacedBy(12.dp)) {
+        Avatar(chat.name)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+            Text(chat.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Wants to be friends. Anyone can use any name, so compare the key with them: ${keyPrefix(peerId)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            chat.messages.forEach { Text("“${it.text}”", style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+            error?.let { Text(it.replaceFirstChar(Char::uppercase), color = MaterialTheme.colorScheme.error) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button({ scope.launch { error = onAccept(peerId) } }) { Text("Accept") }
+                OutlinedButton({ scope.launch { error = onDecline(peerId) } }) { Text("Decline") }
+            }
         }
     }
 }

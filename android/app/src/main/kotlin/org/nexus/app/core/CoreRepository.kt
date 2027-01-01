@@ -34,5 +34,13 @@ interface CoreRepository {
     /** Public text to give to a friend. */
     suspend fun contactCode(): String
     suspend fun addContact(code: String, name: String)
+
+    /** What people nearby see. Empty if not set. */
+    suspend fun ownName(): String
+    suspend fun setOwnName(name: String)
+
+    /** Asks somebody nearby, or accepts if they asked first. */
+    suspend fun requestFriend(peerId: String)
+    suspend fun declineFriend(peerId: String)
     suspend fun ask(question: String, repo: Repo): Answer
 }

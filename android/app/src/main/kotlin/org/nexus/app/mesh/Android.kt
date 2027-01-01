@@ -1,12 +1,18 @@
 package org.nexus.app.mesh
 
 import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.net.wifi.WifiManager
 import android.os.Build
+import android.provider.Settings
+import android.util.Log
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -31,6 +37,28 @@ val askedPermissions = buildSet {
 }
 
 fun Context.granted(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+private fun Context.open(action: String) {
+    try {
+        startActivity(Intent(action))
+    } catch (e: ActivityNotFoundException) {
+        Log.w(TAG, "No screen for $action: ${e.message}")
+    } catch (e: SecurityException) {
+        Log.w(TAG, "Not allowed to open $action: ${e.message}")
+    }
+}
+
+/** Apps may not switch radios on themselves. Android asks the user. */
+fun Context.askForBluetooth() {
+    val allowed = Build.VERSION.SDK_INT < 31 || granted(Manifest.permission.BLUETOOTH_CONNECT)
+    open(if (allowed) BluetoothAdapter.ACTION_REQUEST_ENABLE else Settings.ACTION_BLUETOOTH_SETTINGS)
+}
+
+fun Context.askForWifi() = open(if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS)
+
+fun Context.wifiOn() = getSystemService(WifiManager::class.java)?.isWifiEnabled == true
+
+fun Context.bluetoothOn() = getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
 
 /** Emits once at the start (null), then on every matching system broadcast. */
 fun broadcasts(context: Context, vararg actions: String): Flow<Intent?> = callbackFlow {

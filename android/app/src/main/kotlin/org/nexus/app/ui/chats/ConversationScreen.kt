@@ -62,6 +62,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -75,15 +77,17 @@ import org.nexus.app.core.ffi.Delivery
 import org.nexus.app.core.ffi.FileRecord
 import org.nexus.app.core.ffi.FileState
 import org.nexus.app.core.ffi.shardsNeeded
+import org.nexus.app.mesh.askForBluetooth
+import org.nexus.app.mesh.askForWifi
+import org.nexus.app.mesh.bluetoothOn
 import org.nexus.app.mesh.granted
+import org.nexus.app.mesh.wifiOn
 import org.nexus.app.ui.Composer
 import org.nexus.app.ui.Glyph
 import org.nexus.app.ui.Notice
 import org.nexus.app.ui.RoutePill
 import org.nexus.app.ui.theme.palette
 import org.nexus.app.ui.timeLabel
-import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -167,6 +171,7 @@ fun ConversationScreen(
         error = if (started) null else "No microphone" to "Another app may be using it."
         return started
     }
+    var askedForRadio by rememberSaveable { mutableStateOf(false) }
     var smsText by rememberSaveable { mutableStateOf<String?>(null) }
     smsText?.let { PhoneSheet("Send outside Nexus", null, it, null) { smsText = null } }
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
@@ -209,8 +214,9 @@ fun ConversationScreen(
                 actions = {
                     if (chat.peerId != null) {
                         val far = if (chat.onWifi) null else "Calls need a direct Wi-Fi link to ${chat.name}"
-                        CallButton(R.drawable.ic_call, "Voice call", far) { onCall(false) }
-                        CallButton(R.drawable.ic_videocam, "Video call", far ?: "Video is off while saving battery".takeIf { saving }) { onCall(true) }
+                        val reach = { if (!context.wifiOn()) context.askForWifi() }
+                        CallButton(R.drawable.ic_call, "Voice call", far, reach) { onCall(false) }
+                        CallButton(R.drawable.ic_videocam, "Video call", far ?: "Video is off while saving battery".takeIf { saving }, reach.takeIf { far != null }) { onCall(true) }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -225,6 +231,11 @@ fun ConversationScreen(
                         hint = if (chat.route == Route.Queued) "Message, sends when in range" else "Message",
                         onSend = {
                             error = onSend(it)?.let { reason -> "Message not saved" to reason }
+                            // Saved either way. Asks once per visit, so that a no stays a no.
+                            if (error == null && !askedForRadio && !context.bluetoothOn() && !context.wifiOn()) {
+                                askedForRadio = true
+                                context.askForBluetooth()
+                            }
                             error == null
                         },
                         leading = if (chat.peerId == null) null else {
@@ -279,10 +290,10 @@ fun ConversationScreen(
     }
 }
 
-/** Greyed out when [blocked]; a tap then says why. */
+/** Greyed out when [blocked]; a tap then says why, and [unblock] may help. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CallButton(@DrawableRes icon: Int, label: String, blocked: String?, onClick: () -> Unit) {
+private fun CallButton(@DrawableRes icon: Int, label: String, blocked: String?, unblock: (() -> Unit)?, onClick: () -> Unit) {
     val tooltip = rememberTooltipState()
     val scope = rememberCoroutineScope()
     TooltipBox(
@@ -291,7 +302,13 @@ private fun CallButton(@DrawableRes icon: Int, label: String, blocked: String?, 
         tooltip,
     ) {
         IconButton(
-            onClick = { if (blocked == null) onClick() else scope.launch { tooltip.show() } },
+            onClick = { 
+                if (blocked == null) onClick()
+                else {
+                    scope.launch { tooltip.show() }
+                    unblock?.invoke()
+                }
+            },
             modifier = Modifier.semantics { if (blocked != null) stateDescription = blocked },
         ) {
             Glyph(icon, label, tint = if (blocked == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
