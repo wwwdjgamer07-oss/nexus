@@ -24,6 +24,11 @@ const MAX_HELLO_ROUTES: usize = 200;
 const MAX_HELLO_BEACONS: usize = 16;
 const MAX_HOPS: u32 = 32;
 const HELLO_INTERVAL_MS: i64 = 5 * 60_000;
+/// Hellos go out when this changes, so that all links use the radio at the same moment. Two are 2.5 to
+/// 7.5 minutes apart.
+fn slot(at: i64) -> i64 {
+    at.div_euclid(HELLO_INTERVAL_MS)
+}
 /// More frequent hellos are ignored; each one rewrites the stored routes.
 const MIN_HELLO_INTERVAL_MS: i64 = 60_000;
 const ACK_TIMEOUT_MS: i64 = 120_000;
@@ -760,9 +765,7 @@ impl Link {
             !arrived && (outcome == Outcome::Delivered as u8 || outcome == Outcome::Relayed as u8);
         if let Some(file) = private.file_of_outbox(id)? {
             if arrived && outcome == Outcome::FileDone as u8 {
-                for part in private.end_sending(&file, Delivery::Delivered)? {
-                    shared.ack_lkq(part)?;
-                }
+                shared.ack_lkq_all(&private.end_sending(&file, Delivery::Delivered)?)?;
             } else if arrived {
                 private.hand_part(&file, id, 2)?;
                 shared.ack_lkq(id)?;
@@ -798,7 +801,7 @@ impl Link {
         let gateway = self.core.gateway_on();
         if state
             .hello_sent_at
-            .is_none_or(|at| now.saturating_sub(at) >= HELLO_INTERVAL_MS)
+            .is_none_or(|at| slot(at + HELLO_INTERVAL_MS / 2) < slot(now))
         {
             state.hello_sent_at = Some(now);
             self.queue_hello(state, &peer, now)?;
@@ -1033,6 +1036,16 @@ mod tests {
     fn befriend(a: &Arc<Core>, b: &Arc<Core>) -> String {
         b.add_contact(a.contact_code(), "A".into(), 0).unwrap();
         a.add_contact(b.contact_code(), "B".into(), 0).unwrap()
+    }
+
+    #[test]
+    fn all_links_say_hello_at_the_same_moment() {
+        for opened in [0, 70_000, 149_999, 150_000, 299_999] {
+            let due = |now| slot(opened + HELLO_INTERVAL_MS / 2) < slot(now);
+            let next = (opened..).step_by(1).find(|&now| due(now)).unwrap();
+            assert_eq!(next % HELLO_INTERVAL_MS, 0);
+            assert!((HELLO_INTERVAL_MS / 2..=HELLO_INTERVAL_MS * 3 / 2).contains(&(next - opened)));
+        }
     }
 
     #[test]

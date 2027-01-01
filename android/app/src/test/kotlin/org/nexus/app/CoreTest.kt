@@ -15,8 +15,11 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
@@ -24,9 +27,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -46,8 +54,10 @@ import org.nexus.app.core.Chat
 import org.nexus.app.core.DeviceReadings
 import org.nexus.app.core.MeshState
 import org.nexus.app.core.Message
+import org.nexus.app.core.Neighbour
 import org.nexus.app.core.NexusCoreRepository
 import org.nexus.app.core.Radio
+import org.nexus.app.core.RadioState
 import org.nexus.app.core.Route
 import org.nexus.app.core.ffi.Core
 import org.nexus.app.core.ffi.CoreException
@@ -72,6 +82,7 @@ import org.nexus.app.mesh.WorldRelay
 import org.nexus.app.mesh.isPublic
 import org.nexus.app.mesh.parseTarget
 import org.nexus.app.mesh.sameNetwork
+import org.nexus.app.mesh.wifiNeeded
 import org.nexus.app.share.GuestRoom
 import org.nexus.app.share.ShareServer
 import org.nexus.app.share.wifiQr
@@ -844,6 +855,46 @@ class CoreTest {
         bob.repo.chats.until { "near again" in texts(bob) }
         assertEquals(listOf("near again", "secret 1", "secret 2", "secret 3", "secret answer"), texts(bob).sorted())
         assertEquals(5, texts(alice).size)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun wifiSleepsInTheBackgroundUnlessItIsNeeded() = runTest {
+        val visible = MutableStateFlow(true)
+        val neighbours = MutableStateFlow(listOf(Neighbour("a", listOf(Radio.WifiAware, Radio.Ble), null, emptySet())))
+        val radios = MutableStateFlow(mapOf(Radio.Ble to RadioState.Searching))
+        val transfers = MutableStateFlow(0)
+        var on = false
+        backgroundScope.launch {
+            wifiNeeded(visible, flowOf(null), neighbours, radios, transfers) { testScheduler.currentTime }.collect { on = it }
+        }
+        advanceTimeBy(5.minutes)
+        assertTrue("the app is open", on)
+        visible.value = false
+        advanceTimeBy(1.minutes)
+        transfers.value++
+        advanceTimeBy(90.seconds)
+        assertTrue("a transfer keeps it", on)
+        advanceTimeBy(1.minutes)
+        assertFalse("idle", on)
+        // 8.5 minutes have passed. It looks around from 15 to 18.
+        advanceTimeBy(7.minutes)
+        assertTrue(on)
+        advanceTimeBy(3.minutes)
+        assertFalse(on)
+        transfers.value++
+        runCurrent()
+        assertTrue("a file arrives over Bluetooth", on)
+        advanceTimeBy(150.seconds)
+        assertFalse(on)
+        // Nobody is cut off.
+        neighbours.value = listOf(Neighbour("a", listOf(Radio.WifiAware), null, emptySet()))
+        advanceTimeBy(30.minutes)
+        assertTrue(on)
+        neighbours.value = emptyList()
+        radios.value = mapOf(Radio.Ble to RadioState.Unavailable)
+        advanceTimeBy(30.minutes)
+        assertTrue("no Bluetooth", on)
     }
 
     @Test

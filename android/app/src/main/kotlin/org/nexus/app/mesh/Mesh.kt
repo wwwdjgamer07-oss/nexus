@@ -32,6 +32,9 @@ import org.nexus.app.core.ffi.WifiOffer
 
 const val TAG = "NexusMesh"
 
+/** Within a minute. Greetings and texts stay below it, photos and voice notes do not. */
+private const val TRANSFER = 100_000
+
 private val HANDSHAKE_TIMEOUT = 20.seconds
 
 /** Retries in Rust start at 5 s, but new messages wake the link at once. */
@@ -172,6 +175,24 @@ class Mesh(private val core: NexusCoreRepository) {
         sent > 0
     }
 
+    /** Changes while much data moves, over any radio and in either direction. So both phones notice, and both wake their Wi-Fi. */
+    val transfers = MutableStateFlow(0)
+    private var movedSince = 0L // guarded by transfers, like the next
+    private var movedBytes = 0
+
+    private fun moved(bytes: Int) = synchronized(transfers) {
+        val now = System.currentTimeMillis()
+        if (now - movedSince !in 0..60_000) {
+            movedSince = now
+            movedBytes = 0
+        }
+        movedBytes += bytes
+        if (movedBytes >= TRANSFER) {
+            movedBytes = 0
+            transfers.update { it + 1 }
+        }
+    }
+
     fun setState(radio: Radio, state: RadioState) = core.radios.update { it + (radio to state) }
 
     /** Serves one connection until it ends, then closes it. */
@@ -204,8 +225,12 @@ class Mesh(private val core: NexusCoreRepository) {
         launch { core.outgoing.collect { wake.trySend(Unit) } }
         launch {
             while (true) {
-                while (true) pipe.send(link.nextPacket(System.currentTimeMillis()) ?: break)
-                withTimeoutOrNull(TICK) { wake.receive() }
+                while (true) {
+                    val packet = link.nextPacket(System.currentTimeMillis()) ?: break
+                    pipe.send(packet)
+                    moved(packet.size)
+                }
+                withTimeoutOrNull(untilNext(TICK)) { wake.receive() } // all links at the same moment
             }
         }
         val handshakeLimit = launch {
@@ -221,6 +246,7 @@ class Mesh(private val core: NexusCoreRepository) {
         var known = false
         while (true) {
             val packet = withTimeoutOrNull(IDLE_TIMEOUT) { pipe.packets.receiveCatching().getOrNull() } ?: break
+            moved(packet.size)
             val update = link.receive(packet, System.currentTimeMillis())
             val peerId = update.peerId
             if (!known && peerId != null) {

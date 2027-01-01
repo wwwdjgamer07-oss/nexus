@@ -35,6 +35,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -78,7 +79,13 @@ private const val MAX_TRACKED = 500
  * of two phones, the one with the lower token connects, so they do not connect twice.
  */
 @SuppressLint("MissingPermission") // MeshService starts this only with the permissions granted.
-class BleRadio(private val context: Context, private val mesh: Mesh, private val saving: Flow<Boolean>) {
+class BleRadio(
+    private val context: Context,
+    private val mesh: Mesh,
+    private val saving: Flow<Boolean>,
+    /** Whether the app is open. */
+    private val visible: Flow<Boolean>,
+) {
     private val manager = context.getSystemService(BluetoothManager::class.java)
     private val adapter: BluetoothAdapter? = manager?.adapter
 
@@ -115,7 +122,7 @@ class BleRadio(private val context: Context, private val mesh: Mesh, private val
         try {
             server.open()
             launch { saving.collectLatest { advertise(it) } }
-            launch { saving.collectLatest { scan(it) } }
+            launch { combine(saving, visible, ::Pair).distinctUntilChanged().collectLatest { (saving, visible) -> scan(saving, visible) } }
             awaitCancellation()
         } finally {
             token = null
@@ -167,8 +174,11 @@ class BleRadio(private val context: Context, private val mesh: Mesh, private val
 
     // ---- Finding others ----
 
-    private suspend fun scan(saving: Boolean) = coroutineScope {
-        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).build()
+    private suspend fun scan(saving: Boolean, visible: Boolean) = coroutineScope {
+        // Listens a quarter of the time while the app is open, a tenth in the background.
+        val mode = if (visible && !saving) ScanSettings.SCAN_MODE_BALANCED else ScanSettings.SCAN_MODE_LOW_POWER
+        val settings = ScanSettings.Builder().setScanMode(mode).build()
+        // The Bluetooth chip checks this by itself, so strangers' headphones and watches do not wake the processor.
         val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE)).build()
         while (true) {
             val failure = CompletableDeferred<Int>()

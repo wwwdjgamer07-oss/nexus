@@ -3,11 +3,13 @@
 
 use super::*;
 use crate::db::{FILE_PART, FILE_PRIORITY, FileInfo, FileState};
-use crate::shard::{DATA_SHARDS, TOTAL_SHARDS, reconstruct, split};
+use crate::shard::{DATA_SHARDS, ShardedObject, TOTAL_SHARDS, reconstruct, split};
 use crate::{crypto::Hash, crypto::sha256, db::ShardManifest};
 
 // shortcut: a file is held in memory a few times over, stream it before raising this
 const MAX_FILE: usize = 16 * 1024 * 1024;
+/// Its shards stay in memory until the next file. Fits every photo and voice note.
+const MAX_KEPT: usize = 2 * 1024 * 1024;
 const MAX_FILE_NAME: usize = 120;
 /// Over 5 minutes of speech. Small enough to travel like a message, even while saving power.
 const MAX_VOICE: usize = 1024 * 1024;
@@ -194,9 +196,7 @@ impl Core {
             .is_some_and(|m| matches!(m.delivery, Delivery::Queued | Delivery::Sent));
         if file.state == FileState::Sending && unfinished {
             let shared = lock(&self.shared);
-            for outbox_id in private.end_sending(&id, Delivery::Failed)? {
-                shared.ack_lkq(outbox_id)?;
-            }
+            shared.ack_lkq_all(&private.end_sending(&id, Delivery::Failed)?)?;
         }
         Ok(private.remove_file(&id)?)
     }
@@ -204,6 +204,19 @@ impl Core {
 
 /// Not exported: only links and other parts of the bridge call these.
 impl Core {
+    /// Sending the same photo to a second friend needs no second Reed-Solomon run.
+    fn encode(&self, content: &[u8]) -> Result<Arc<ShardedObject>> {
+        let mut last = lock(&self.encoded);
+        if let Some(object) = &*last
+            && object.object_id == sha256(&[content])
+        {
+            return Ok(object.clone());
+        }
+        let object = Arc::new(split(content)?);
+        *last = (content.len() <= MAX_KEPT).then(|| object.clone());
+        Ok(object)
+    }
+
     fn send(
         &self,
         chat_id: &str,
@@ -215,7 +228,7 @@ impl Core {
         if content.is_empty() || content.len() > MAX_FILE {
             return Err(CoreError::InvalidFile);
         }
-        let object = split(content)?;
+        let object = self.encode(content)?;
         let file = FileInfo {
             hash: object.object_id,
             name: clean_name(name),
@@ -366,6 +379,30 @@ fn message(id: Id, conversation_id: Id, sender_id: Option<PeerId>, sent_at: i64)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_same_file_is_split_once() {
+        let core = super::super::tests::open(&super::super::tests::dir("split-once"));
+        let first = core.encode(&[7; 100_000]).unwrap();
+        assert!(Arc::ptr_eq(&first, &core.encode(&[7; 100_000]).unwrap()));
+        let other = core.encode(&[8; 100_000]).unwrap();
+        assert_ne!(other.object_id, first.object_id);
+        // Large ones would take too much memory.
+        core.encode(&vec![9; MAX_KEPT + 1]).unwrap();
+        assert!(lock(&core.encoded).is_none());
+    }
+
+    #[test]
+    fn a_failed_batch_leaves_nothing_behind() {
+        let core = super::super::tests::open(&super::super::tests::dir("batch"));
+        let private = lock(&core.private);
+        let result = private.atomic(|| {
+            private.atomic(|| private.set_mail_received(&[1; 32], &[1, 2]))?;
+            Err::<(), _>(CoreError::InvalidMessage)
+        });
+        assert!(result.is_err());
+        assert!(private.mail_received(&[1; 32]).unwrap().is_empty());
+    }
 
     #[test]
     fn names_are_made_safe() {

@@ -235,23 +235,35 @@ impl Core {
 
         let known = lock(&self.private).mail_received(peer)?;
         let mut received = Vec::new();
+        let mut fetched = Vec::new();
         for entry in &theirs.entries {
             if !known.contains(&entry.cursor) {
                 let Some(bytes) = round.fetch(&entry.chunks)? else {
                     continue;
                 };
-                // The mesh may have brought it already; then this changes nothing.
-                let taken = Envelope::from_bytes(bytes)
-                    .is_ok_and(|envelope| self.receive_envelope(&envelope, now).is_ok());
-                if !taken {
-                    continue;
-                }
-                round.report.changed = true;
+                fetched.push((entry.cursor, bytes));
+            } else {
+                received.push(entry.cursor);
             }
-            received.push(entry.cursor);
         }
-        if received != known {
-            lock(&self.private).set_mail_received(peer, &received)?;
+        {
+            let private = lock(&self.private);
+            private.atomic(|| {
+                for (cursor, bytes) in fetched {
+                    // The mesh may have brought it already; then this changes nothing.
+                    let taken = Envelope::from_bytes(bytes)
+                        .is_ok_and(|e| self.receive_into(&private, &e, now).is_ok());
+                    if taken {
+                        received.push(cursor);
+                        round.report.changed = true;
+                    }
+                }
+                received.sort_unstable();
+                if received != known {
+                    private.set_mail_received(peer, &received)?;
+                }
+                Ok::<_, CoreError>(())
+            })?;
         }
 
         let mut ours = Index {
@@ -300,10 +312,12 @@ impl Core {
             lock(&self.private).set_mail_state(peer, seq, !empty)?;
         }
         let private = lock(&self.private);
-        for outbox_id in listed {
-            private.set_delivery_by_outbox(outbox_id, Delivery::Sent)?;
-        }
-        Ok(())
+        private.atomic(|| {
+            for outbox_id in listed {
+                private.set_delivery_by_outbox(outbox_id, Delivery::Sent)?;
+            }
+            Ok(())
+        })
     }
 
     /// Stores an item unless the DHT should still have it. True if it was stored now.
@@ -326,14 +340,23 @@ impl Core {
     fn settle_mail(&self, peer: &PeerId, acks: &[i64], round: &mut Round) -> Result<()> {
         let private = lock(&self.private);
         let shared = lock(&self.shared);
-        for (cursor, outbox_id) in private.mail_outgoing(peer)? {
-            if acks.contains(&cursor) {
-                private.set_delivery_by_outbox(outbox_id, Delivery::Delivered)?;
-                shared.ack_lkq(outbox_id)?;
-                round.report.changed = true;
-            }
+        let mut arrived = private.mail_outgoing(peer)?;
+        arrived.retain(|(cursor, _)| acks.contains(cursor));
+        if arrived.is_empty() {
+            return Ok(());
         }
-        Ok(())
+        let arrived: Vec<_> = arrived
+            .into_iter()
+            .map(|(_, outbox_id)| outbox_id)
+            .collect();
+        private.atomic(|| {
+            for &outbox_id in &arrived {
+                private.set_delivery_by_outbox(outbox_id, Delivery::Delivered)?;
+            }
+            Ok::<_, CoreError>(())
+        })?;
+        round.report.changed = true;
+        Ok(shared.ack_lkq_all(&arrived)?)
     }
 }
 

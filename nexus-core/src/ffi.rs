@@ -17,7 +17,7 @@ use crate::crypto::{CryptoError, Envelope, Identity, PROOF, PeerId, verify_key_p
 use crate::db::{DbError, Delivery, Id, Message, Peer, PrivateDb, SharedCounts, SharedDb};
 use crate::device::{DeviceLimits, DeviceProfile, PowerMode};
 use crate::routing::RoutingTable;
-use crate::shard::ShardError;
+use crate::shard::{ShardError, ShardedObject};
 use files::{FileRecord, Part};
 use friends::StrangerRecord;
 use link::Link;
@@ -191,6 +191,8 @@ pub struct Core {
     met: Mutex<HashMap<PeerId, String>>,
     /// Goes up when links should tell the other side our name and who our friends are again.
     profile_version: AtomicU32,
+    /// The file sent last, split already.
+    encoded: Mutex<Option<Arc<ShardedObject>>>,
     links: Mutex<Links>,
     mail: Mutex<Mail>,
 }
@@ -232,6 +234,7 @@ impl Core {
             gateway: AtomicBool::new(false),
             met: Mutex::default(),
             profile_version: AtomicU32::new(1),
+            encoded: Mutex::default(),
             links: Mutex::new(Links::new(now)),
             mail: Mutex::default(),
             private: Mutex::new(private),
@@ -405,11 +408,15 @@ impl Core {
     /// Opens an envelope addressed to this device and saves the message or part of a file.
     /// Repeats are ignored.
     fn receive_envelope(&self, envelope: &Envelope, now: i64) -> Result<Received> {
+        let private = lock(&self.private);
+        private.atomic(|| self.receive_into(&private, envelope, now))
+    }
+
+    fn receive_into(&self, private: &PrivateDb, envelope: &Envelope, now: i64) -> Result<Received> {
         let (sender, content) = self
             .identity
             .open_envelope(envelope)
             .map_err(|_| CoreError::InvalidEnvelope)?;
-        let private = lock(&self.private);
         let conversation_id = private
             .conversation_with(&sender)?
             .ok_or(CoreError::UnknownSender)?;
@@ -419,13 +426,13 @@ impl Core {
                 return Err(CoreError::UnknownSender);
             }
             let part = Part::parse(&content).ok_or(CoreError::InvalidEnvelope)?;
-            return self.receive_part(&private, sender, conversation_id, &part, now);
+            return self.receive_part(private, sender, conversation_id, &part, now);
         }
         let (id, sent_at, body) = parse_content(&content).ok_or(CoreError::InvalidEnvelope)?;
         if private.message(&id)?.is_some() {
             return Ok(Received::Saved);
         }
-        if !friend && !friends::fits_request(&private, &conversation_id, &body)? {
+        if !friend && !friends::fits_request(private, &conversation_id, &body)? {
             return Err(CoreError::UnknownSender);
         }
         private.insert_message(&Message {

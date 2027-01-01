@@ -12,9 +12,9 @@
     "semantic_hash": ""
   },
   "nexus-core/src/db/mod.rs": {
-    "mtime": 1798793269.163385,
-    "seen": 1798794698.3776875,
-    "ast_hash": "0acf9f1cf6155b4e745dbae8d4c29234",
+    "mtime": 1798794802.6988683,
+    "seen": 1798795150.864338,
+    "ast_hash": "70303987519481b5fb40dce09ca1119f",
     "semantic_hash": ""
   },
   "nexus-core/src/device/mod.rs": {
@@ -84,9 +84,9 @@
     "semantic_hash": ""
   },
   "android/app/build.gradle.kts": {
-    "mtime": 1798791349.2673903,
-    "seen": 1798792255.799329,
-    "ast_hash": "11ba69ca9db4bea80e1e1edbd049964b",
+    "mtime": 1798794935.168554,
+    "seen": 1798795150.859322,
+    "ast_hash": "06b659cdee56df868ecb8b4378a898d6",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/MainActivity.kt": {
@@ -162,9 +162,9 @@
     "semantic_hash": ""
   },
   "android/app/src/test/kotlin/org/nexus/app/CoreTest.kt": {
-    "mtime": 1798794402.3790061,
-    "seen": 1798794698.3776875,
-    "ast_hash": "50c8e7eff9f607e57f095d5c1e58ca5d",
+    "mtime": 1798795030.6424387,
+    "seen": 1798795150.8633373,
+    "ast_hash": "019d35e1f04c10947ad55d641f901fc9",
     "semantic_hash": ""
   },
   "android/build.gradle.kts": {
@@ -228,9 +228,9 @@
     "semantic_hash": ""
   },
   "nexus-core/src/ffi.rs": {
-    "mtime": 1798793293.977272,
-    "seen": 1798794698.3786683,
-    "ast_hash": "2bf4f4a46202632d3c5b857e438e2c07",
+    "mtime": 1798794803.694918,
+    "seen": 1798795150.864338,
+    "ast_hash": "dab5ea54ab8315d3a3f9f93daa688b25",
     "semantic_hash": ""
   },
   "nexus-core/uniffi-bindgen.rs": {
@@ -252,9 +252,9 @@
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/mesh/BleRadio.kt": {
-    "mtime": 1798737197.6726155,
-    "seen": 1798743046.1716564,
-    "ast_hash": "712c4c3b05c04bd8bbf7c87266bb784c",
+    "mtime": 1798794848.3157418,
+    "seen": 1798795150.8613389,
+    "ast_hash": "0482269bc4cfcd3fcf69cd553a286ee8",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/mesh/DirectRadio.kt": {
@@ -264,15 +264,15 @@
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/mesh/Mesh.kt": {
-    "mtime": 1798792773.845446,
-    "seen": 1798794698.3766694,
-    "ast_hash": "ac1c5315d7cd5768efb73b3cb5694437",
+    "mtime": 1798794848.3137596,
+    "seen": 1798795150.8623374,
+    "ast_hash": "9a9ffb2fb3253a38a3a65ecf9ddbab62",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/mesh/MeshService.kt": {
-    "mtime": 1798793734.1964784,
-    "seen": 1798794698.3766694,
-    "ast_hash": "8af87d638f606927f5d16a7644f21c5f",
+    "mtime": 1798794848.3147426,
+    "seen": 1798795150.8623374,
+    "ast_hash": "4debc5171609fe6fb4e2bb56d1de9fb9",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/mesh/SocketPipe.kt": {
@@ -282,9 +282,9 @@
     "semantic_hash": ""
   },
   "nexus-core/src/ffi/link.rs": {
-    "mtime": 1798793229.6041095,
-    "seen": 1798794698.3786683,
-    "ast_hash": "3476c2fa82a21633412ceba2f928978e",
+    "mtime": 1798794848.414148,
+    "seen": 1798795150.864338,
+    "ast_hash": "8cf48ee4ec20d3249442691b2ca44f74",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/calls/CallEffects.kt": {
@@ -360,15 +360,15 @@
     "semantic_hash": ""
   },
   "nexus-core/src/db/files.rs": {
-    "mtime": 1798775026.7845793,
-    "seen": 1798776705.2829177,
-    "ast_hash": "93729d49df53c721720c4de42473a85f",
+    "mtime": 1798794803.614365,
+    "seen": 1798795150.864338,
+    "ast_hash": "8b3e933e1cb5fef95e0ec37f548688c7",
     "semantic_hash": ""
   },
   "nexus-core/src/ffi/files.rs": {
-    "mtime": 1798775026.7834346,
-    "seen": 1798776705.283922,
-    "ast_hash": "df48fd5f80ffd45f4678b660eb25af74",
+    "mtime": 1798794848.4150496,
+    "seen": 1798795150.864338,
+    "ast_hash": "d7c9514ae75384d8a60f74ca8160cdb6",
     "semantic_hash": ""
   },
   "android/app/src/main/assets/guest.html": {
@@ -444,27 +444,45 @@
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/mesh/WorldRelay.kt": {
-    "mtime": 1798793734.0313635,
-    "seen": 1798794698.3766694,
-    "ast_hash": "b326136de2190ad6e69b458d2d0a601a",
+    "mtime": 1798794848.317772,
+    "seen": 1798795150.8623374,
+    "ast_hash": "794dda9114a399cc6c4b6b498c6b3a34",
     "semantic_hash": ""
   },
   "nexus-core/src/db/mail.rs": {
-    "mtime": 1798793229.2479496,
-    "seen": 1798794698.3776875,
-    "ast_hash": "24c1b6d2aef1b936133c7b872bf6d4e2",
+    "mtime": 1798794803.6163633,
+    "seen": 1798795150.864338,
+    "ast_hash": "8cdbc0e840cd9f150b2285c112ce4412",
     "semantic_hash": ""
   },
   "nexus-core/src/ffi/mail.rs": {
-    "mtime": 1798793293.977272,
-    "seen": 1798794698.3786683,
-    "ast_hash": "69d209812a2398e8440f316ab651c5d4",
+    "mtime": 1798794803.6865282,
+    "seen": 1798795150.864338,
+    "ast_hash": "13ea1ab30b87ca4e7c9b27b9c93dfa0c",
     "semantic_hash": ""
   },
   "nexus-core/src/mail.rs": {
     "mtime": 1798793231.1127498,
     "seen": 1798794698.3786683,
     "ast_hash": "63021369c35f3185b5b6160b32fad54e",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/org/nexus/app/mesh/Energy.kt": {
+    "mtime": 1798794848.1832433,
+    "seen": 1798795150.8613389,
+    "ast_hash": "8bed512a3a9e4c23460c6324e098156b",
+    "semantic_hash": ""
+  },
+  "docs/ENERGY_PROPORTIONAL_DESIGN.md": {
+    "mtime": 1798795096.359232,
+    "seen": 1798795150.8653212,
+    "ast_hash": "5894fc97653820023577e7fe0ead11f5",
+    "semantic_hash": ""
+  },
+  "docs/PHASE7_SWARM_AI.md": {
+    "mtime": 1798795096.390678,
+    "seen": 1798795150.8653212,
+    "ast_hash": "87667b3b2a137951687906b53e050c89",
     "semantic_hash": ""
   }
 }

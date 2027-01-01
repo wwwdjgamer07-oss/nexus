@@ -1319,6 +1319,15 @@ impl SharedDb {
             > 0)
     }
 
+    /// Like [`Self::ack_lkq`] for many, in one write.
+    pub fn ack_lkq_all(&self, ids: &[i64]) -> Result<()> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        for &id in ids {
+            self.ack_lkq(id)?;
+        }
+        Ok(tx.commit()?)
+    }
+
     /// Not delivered: tries again after 5 s, 10 s, 20 s and so on, up to about 85 minutes.
     /// The item's TTL ends the retries. False if it was already gone.
     pub fn retry_lkq(&self, id: i64, now: i64) -> Result<bool> {

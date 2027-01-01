@@ -24,7 +24,6 @@ import org.nexus.app.core.ffi.CoreException
 import org.nexus.app.core.ffi.DhtNode
 import org.nexus.app.core.ffi.MailCarrier
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /** One way into the public DHT, for one round. */
@@ -101,10 +100,10 @@ class WorldRelay(
             core.setMail(true, grace.inWholeMilliseconds)
             val report = (if (way == RelayState.Own) openDht() else gateway.friendsDht()).use { core.syncMail(it) }
             val pause = when {
-                report.failed -> 2.minutes
-                report.grace -> grace
-                visible.value -> 1.minutes
-                else -> 15.minutes
+                report.failed -> 120_000
+                report.grace -> grace.inWholeMilliseconds
+                visible.value -> 60_000
+                else -> untilNext(BURST)
             }
             withTimeoutOrNull(pause) { wake.receive() }
             // Several messages written in a row go out together.

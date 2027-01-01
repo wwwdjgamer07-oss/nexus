@@ -38,7 +38,8 @@ private const val CHANNEL = "mesh"
 private const val NOTIFICATION = 1
 
 /**
- * Keeps the mesh running while the app is in the background. In Conservation mode Wi-Fi Aware and Direct stop and
+ * Keeps the mesh running while the app is in the background. Then Wi-Fi Aware and Direct sleep unless needed, see [wifiNeeded].
+ * In Conservation mode Wi-Fi Aware and Direct stop and
  * Bluetooth searches rarely, but links stay up, so messages are still sent and relayed.
  */
 class MeshService : Service() {
@@ -74,18 +75,20 @@ class MeshService : Service() {
         app.relay // fetches messages even then
         app.callEffects // rings even if the app was never opened since the restart
         val saving = core.device.filterNotNull().map { it.paused }.distinctUntilChanged()
+        val visible = app.callEffects.onScreen.lingering()
         val wifi = app.meshWifi
         mesh.directRadios = ::directRadios
         scope.launch { wifi.run(saving) }
         // Both would fight over the radio, and everybody should meet on the one network.
         val onMeshWifi = combine(wifi.hosting, wifi.joining) { hosting, joining -> hosting || joining != null }
-        scope.launch { keepRunning(mesh, Radio.Ble) { BleRadio(this@MeshService, mesh, saving).run() } }
+        scope.launch { keepRunning(mesh, Radio.Ble) { BleRadio(this@MeshService, mesh, saving, visible).run() } }
         // Cheap enough to stay on in Conservation mode, so that voice calls remain possible.
         scope.launch { keepRunning(mesh, Radio.Lan) { LanRadio(this@MeshService, mesh, app.meshWifi.joined).run() } }
         scope.launch {
             // Never pull the link out from under a call. One that has just ended still says so to the other phone.
-            combine(saving, app.hotspot, app.calls.call, onMeshWifi) { save, hotspot, call, meshWifi ->
-                (meshWifi || (save || hotspot) && call == null) to call?.direct?.takeIf { it.radio == Radio.WifiDirect }
+            val asleep = combine(saving, wifiNeeded(visible, core.mesh, core.neighbours, core.radios, mesh.transfers)) { save, needed -> save || !needed }
+            combine(asleep, app.hotspot, app.calls.call, onMeshWifi) { asleep, hotspot, call, meshWifi ->
+                (meshWifi || (asleep || hotspot) && call == null) to call?.direct?.takeIf { it.radio == Radio.WifiDirect }
             }.distinctUntilChanged().collectLatest { (paused, call) ->
                 if (call != null) runCallLink(mesh, call)
                 else if (!paused) runWifi(mesh)

@@ -53,6 +53,22 @@ fn part_row(id: &Id, shard: u8, part: u16) -> Vec<u8> {
 }
 
 impl PrivateDb {
+    /// One transaction, and so one write to the flash, for everything in `work`. Undone if it fails.
+    /// Inside another one it is simply part of that.
+    pub fn atomic<T, E: From<DbError>>(
+        &self,
+        work: impl FnOnce() -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E> {
+        if !self.conn.is_autocommit() {
+            return work();
+        }
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)
+            .map_err(DbError::from)?;
+        let done = work()?;
+        tx.commit().map_err(DbError::from)?;
+        Ok(done)
+    }
+
     /// Saves a message together with the file it announces. `content` is for files of ours that
     /// must stay readable here.
     pub fn insert_file(
@@ -65,23 +81,23 @@ impl PrivateDb {
         let content = content
             .map(|c| self.seal("files.content", &m.id, c))
             .transpose()?;
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        self.insert_message(m)?;
-        let meta = [&file.hash[..], file.name.as_bytes()].concat();
-        tx.execute(
-            "INSERT INTO files (message_id, meta, size, started_at, state, content)
+        self.atomic(|| {
+            self.insert_message(m)?;
+            let meta = [&file.hash[..], file.name.as_bytes()].concat();
+            self.conn.execute(
+                "INSERT INTO files (message_id, meta, size, started_at, state, content)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
-                m.id,
-                self.seal("files.meta", &m.id, &meta)?,
-                file.size as i64,
-                now,
-                file.state,
-                content
-            ],
-        )?;
-        tx.commit()?;
-        Ok(())
+                params![
+                    m.id,
+                    self.seal("files.meta", &m.id, &meta)?,
+                    file.size as i64,
+                    now,
+                    file.state,
+                    content
+                ],
+            )?;
+            Ok(())
+        })
     }
 
     pub fn file(&self, id: &Id) -> Result<Option<FileInfo>> {
@@ -264,14 +280,15 @@ impl PrivateDb {
     }
 
     fn end_receiving(&self, id: &Id, state: FileState, content: Option<Vec<u8>>) -> Result<()> {
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        tx.execute(
-            "UPDATE files SET state = ?2, content = ?3 WHERE message_id = ?1",
-            params![id, state, content],
-        )?;
-        tx.execute("DELETE FROM file_parts WHERE message_id = ?1", [id])?;
-        tx.commit()?;
-        Ok(())
+        self.atomic(|| {
+            self.conn.execute(
+                "UPDATE files SET state = ?2, content = ?3 WHERE message_id = ?1",
+                params![id, state, content],
+            )?;
+            self.conn
+                .execute("DELETE FROM file_parts WHERE message_id = ?1", [id])?;
+            Ok(())
+        })
     }
 
     /// `None` unless the whole file is here.
@@ -291,18 +308,18 @@ impl PrivateDb {
 
     /// Gives up on incoming files whose sender has given up too.
     pub fn expire_files(&self, now: i64) -> Result<()> {
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        tx.execute(
-            "UPDATE files SET state = 'expired'
+        self.atomic(|| {
+            self.conn.execute(
+                "UPDATE files SET state = 'expired'
              WHERE state IN ('receiving', 'no_room') AND started_at <= ?1",
-            [now.saturating_sub(FILE_WAIT_MS)],
-        )?;
-        tx.execute(
-            "DELETE FROM file_parts WHERE message_id IN
+                [now.saturating_sub(FILE_WAIT_MS)],
+            )?;
+            self.conn.execute(
+                "DELETE FROM file_parts WHERE message_id IN
                  (SELECT message_id FROM files WHERE state = 'expired')",
-            [],
-        )?;
-        tx.commit()?;
-        Ok(())
+                [],
+            )?;
+            Ok(())
+        })
     }
 }

@@ -1,6 +1,6 @@
 //! Bookkeeping for the DHT mailboxes in `private.db`.
 
-use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{OptionalExtension, params};
 
 use super::{PrivateDb, Result};
 use crate::crypto::PeerId;
@@ -32,15 +32,17 @@ impl PrivateDb {
 
     /// Replaces the list.
     pub fn set_mail_received(&self, peer: &PeerId, cursors: &[i64]) -> Result<()> {
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        tx.execute("DELETE FROM mail_received WHERE peer_id = ?1", [peer])?;
-        for cursor in cursors {
-            tx.execute(
-                "INSERT OR IGNORE INTO mail_received VALUES (?1, ?2)",
-                params![peer, cursor],
-            )?;
-        }
-        Ok(tx.commit()?)
+        self.atomic(|| {
+            self.conn
+                .execute("DELETE FROM mail_received WHERE peer_id = ?1", [peer])?;
+            for cursor in cursors {
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO mail_received VALUES (?1, ?2)",
+                    params![peer, cursor],
+                )?;
+            }
+            Ok(())
+        })
     }
 
     /// Sequence number of our last index for `peer`, and whether it listed anything.
