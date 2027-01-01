@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.gradle.process.ExecOperations
 import javax.inject.Inject
 
@@ -8,6 +9,11 @@ plugins {
 
 val rustAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
 val rustRoot: File = rootDir.parentFile
+
+/** Not in git. Without it, release builds stay unsigned. */
+val signing = Properties().apply {
+    rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use(::load)
+}
 
 android {
     namespace = "org.nexus.app"
@@ -21,8 +27,17 @@ android {
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    signingConfigs {
+        if (!signing.isEmpty) create("release") {
+            storeFile = rootProject.file(signing.getProperty("storeFile"))
+            storePassword = signing.getProperty("storePassword")
+            keyAlias = signing.getProperty("keyAlias")
+            keyPassword = signing.getProperty("keyPassword")
+        }
+    }
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

@@ -84,9 +84,9 @@
     "semantic_hash": ""
   },
   "android/app/build.gradle.kts": {
-    "mtime": 1798777049.445008,
-    "seen": 1798779265.0856988,
-    "ast_hash": "5c48240c71512ddcc11204a7c5c470d0",
+    "mtime": 1798787098.9107788,
+    "seen": 1798787909.286538,
+    "ast_hash": "18d3de3416a97ea546fd1905633f5100",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/MainActivity.kt": {
@@ -402,9 +402,9 @@
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/AppConfig.kt": {
-    "mtime": 1798780693.5154939,
-    "seen": 1798785322.5044463,
-    "ast_hash": "73f30da667a6665784a5f4efc1bdd9a2",
+    "mtime": 1798787098.9123046,
+    "seen": 1798787909.286538,
+    "ast_hash": "6d6071f37d9a79e2b12135b2d13b8143",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/mesh/Gateway.kt": {
@@ -423,6 +423,12 @@
     "mtime": 1798782915.7084455,
     "seen": 1798785322.511307,
     "ast_hash": "447e5016d0d74e4f453882e65f14ecea",
+    "semantic_hash": ""
+  },
+  "README.md": {
+    "mtime": 1798787704.0720022,
+    "seen": 1798787909.294018,
+    "ast_hash": "4956591408290cbbba08d8b2fc8ed55e",
     "semantic_hash": ""
   }
 }
