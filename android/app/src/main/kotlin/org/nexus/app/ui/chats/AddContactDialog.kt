@@ -1,51 +1,61 @@
 package org.nexus.app.ui.chats
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
+import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.nexus.app.core.ChatsViewModel
+import org.nexus.app.ui.QrCode
+import java.io.Serializable
 
-/** Two people swap public codes, by any app they already trust, before they can write. */
+/** What has been filled in so far. Survives the trip to the scanner. */
+data class ContactDraft(val name: String = "", val code: String = "") : Serializable
+
+/** Two people swap public codes, by camera or by any app they already trust, before they can write. */
 @Composable
-fun AddContactDialog(vm: ChatsViewModel, onClose: () -> Unit) {
-    val context = LocalContext.current
+fun AddContactDialog(vm: ChatsViewModel, draft: ContactDraft, onDraft: (ContactDraft?) -> Unit, onScan: () -> Unit, onMyCode: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var name by rememberSaveable { mutableStateOf("") }
-    var code by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
-        onDismissRequest = onClose,
+        onDismissRequest = { onDraft(null) },
         title = { Text("Add contact") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Send your code to your friend and paste theirs here. Both of you need to do this.")
-                TextButton({
-                    scope.launch {
-                        error = vm.shareCode {
-                            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, it)
-                            context.startActivity(Intent.createChooser(send, null))
-                        }
-                    }
-                }) { Text("Share my code") }
-                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
-                OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Friend's code") }, maxLines = 3)
+            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+                Text("Scan your friend's code and let them scan yours. Both of you need to do this.")
+                Button(onScan, Modifier.fillMaxWidth()) { Text("Scan QR code") }
+                OutlinedButton(onMyCode, Modifier.fillMaxWidth()) { Text("Show my code") }
+                OutlinedTextField(draft.name, { onDraft(draft.copy(name = it)) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+                OutlinedTextField(draft.code, { onDraft(draft.copy(code = it)) }, Modifier.fillMaxWidth(), label = { Text("Friend's code") }, maxLines = 3)
                 error?.let { Text(it.replaceFirstChar(Char::uppercase), color = MaterialTheme.colorScheme.error) }
             }
         },
@@ -53,13 +63,47 @@ fun AddContactDialog(vm: ChatsViewModel, onClose: () -> Unit) {
             TextButton(
                 {
                     scope.launch {
-                        error = vm.addContact(code, name)
-                        if (error == null) onClose()
+                        error = vm.addContact(draft.code, draft.name)
+                        if (error == null) onDraft(null)
                     }
                 },
-                enabled = name.isNotBlank() && code.isNotBlank(),
+                enabled = draft.name.isNotBlank() && draft.code.isNotBlank(),
             ) { Text("Add") }
         },
-        dismissButton = { TextButton(onClose) { Text("Cancel") } },
+        dismissButton = { TextButton({ onDraft(null) }) { Text("Cancel") } },
     )
+}
+
+/** The code is public, so it may be copied and sent anywhere. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MyCodeSheet(code: String, onClose: () -> Unit) {
+    val context = LocalContext.current
+    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp, 0.dp, 24.dp, 24.dp),
+            Arrangement.spacedBy(16.dp),
+            Alignment.CenterHorizontally,
+        ) {
+            Text("My QR code", style = MaterialTheme.typography.titleMedium)
+            if (code.isNotEmpty()) QrCode(code, "QR code with my Nexus contact code", 300.dp)
+            Text(
+                "Your friend opens Chats, +, Scan QR code. Then scan theirs.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton({
+                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Nexus code", code))
+                    // Newer versions say so themselves.
+                    if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                }, enabled = code.isNotEmpty()) { Text("Copy") }
+                Button({
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, code)
+                    context.startActivity(Intent.createChooser(send, null))
+                }, enabled = code.isNotEmpty()) { Text("Share") }
+            }
+        }
+    }
 }

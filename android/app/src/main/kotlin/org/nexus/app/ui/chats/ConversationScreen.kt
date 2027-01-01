@@ -168,12 +168,7 @@ fun ConversationScreen(
         return started
     }
     var smsText by rememberSaveable { mutableStateOf<String?>(null) }
-    smsText?.let { text ->
-        SmsDialog({ smsText = null }) {
-            smsText = null
-            if (!context.composeSms(text)) error = "No SMS app" to "This phone has no app that can send SMS."
-        }
-    }
+    smsText?.let { PhoneSheet("Send outside Nexus", null, it, null) { smsText = null } }
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     fun remove(id: String) {
         if (player.current == id) player.stop()
@@ -314,15 +309,6 @@ fun isStuck(message: Message, now: Long) = message.mine && message.file == null 
     (message.delivery == Delivery.FAILED || now - message.sentAt > STUCK_AFTER.inWholeMilliseconds)
 
 @Composable
-private fun SmsDialog(onClose: () -> Unit, onOpen: () -> Unit) = AlertDialog(
-    onDismissRequest = onClose,
-    title = { Text("Send via SMS?") },
-    text = { Text("SMS is not encrypted: your mobile operator can read it.") },
-    confirmButton = { TextButton(onOpen) { Text("Open SMS app") } },
-    dismissButton = { TextButton(onClose) { Text("Cancel") } },
-)
-
-@Composable
 private fun Bubble(
     message: Message,
     saving: Boolean,
@@ -356,7 +342,7 @@ private fun Bubble(
                 if (message.mine) DeliveryTick(message.delivery, content)
             }
         }
-        if (stuck) TextButton(onSms) { Text("Send via SMS", style = MaterialTheme.typography.labelMedium) }
+        if (stuck) TextButton(onSms) { Text("Send via SMS or WhatsApp", style = MaterialTheme.typography.labelMedium) }
     }
 }
 

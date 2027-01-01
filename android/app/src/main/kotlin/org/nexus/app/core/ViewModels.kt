@@ -68,7 +68,7 @@ class ChatsViewModel(private val core: CoreRepository) : ViewModel() {
 
     suspend fun removeFile(messageId: String) = attempt { core.removeFile(messageId) }
 
-    suspend fun shareCode(share: (String) -> Unit) = attempt { share(core.contactCode()) }
+    suspend fun contactCode() = core.contactCode()
 
     suspend fun addContact(code: String, name: String) = attempt { core.addContact(code, name) }
 }

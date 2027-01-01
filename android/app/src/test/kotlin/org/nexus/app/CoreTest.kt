@@ -46,6 +46,7 @@ import org.nexus.app.core.ffi.Delivery
 import org.nexus.app.core.ffi.DeviceTier
 import org.nexus.app.core.ffi.FileState
 import org.nexus.app.core.ffi.PowerMode
+import org.nexus.app.core.ffi.isContactCode
 import org.nexus.app.core.searchChats
 import org.nexus.app.mesh.CallPath
 import org.nexus.app.mesh.Mesh
@@ -55,8 +56,11 @@ import org.nexus.app.mesh.sameNetwork
 import org.nexus.app.share.GuestRoom
 import org.nexus.app.share.ShareServer
 import org.nexus.app.share.wifiQr
+import org.nexus.app.ui.chats.decodeQr
 import org.nexus.app.ui.chats.isStuck
 import org.nexus.app.ui.chats.photoSize
+import org.nexus.app.ui.chats.whatsAppLink
+import org.nexus.app.ui.qrSquares
 
 /** Runs the Kotlin repository against the real Rust core, built for this computer. */
 class CoreTest {
@@ -537,6 +541,35 @@ class CoreTest {
         assertEquals(720 to 1280, photoSize(2160, 3840))
         assertEquals(800 to 600, photoSize(800, 600))
         assertEquals(1280 to 1, photoSize(100_000, 10))
+    }
+
+    /** What a camera would see: grey on grey, in rows longer than the picture. */
+    private fun photo(text: String, scale: Int, turned: Boolean): String? {
+        val code = qrSquares(text)
+        val (side, stride) = code.width * scale to code.width * scale + 13
+        val luma = ByteArray(stride * side) { at ->
+            val (x, y) = (at % stride).coerceAtMost(side - 1) / scale to at / stride / scale
+            (if (if (turned) code[y, code.width - 1 - x] else code[x, y]) 60 else 190).toByte()
+        }
+        return decodeQr(luma, stride, side, side)
+    }
+
+    @Test
+    fun contactCodeSurvivesTheWayThroughAQrCode() = runBlocking {
+        val code = start().repo.contactCode()
+        for (turned in listOf(false, true)) {
+            val read = photo(code, 4, turned)
+            assertEquals(code, read)
+            assertTrue(isContactCode(read!!))
+        }
+        assertFalse(isContactCode(photo("https://example.com", 4, false)!!))
+        assertEquals(null, decodeQr(ByteArray(640 * 480), 640, 640, 480))
+    }
+
+    @Test
+    fun whatsAppLinksAreEncoded() {
+        assertEquals("https://wa.me/919876543210?text=a%20%26%20b%2B%0A%E0%A4%A8", whatsAppLink("+919876543210", "a & b+\nन"))
+        assertEquals("https://wa.me/?text=hi", whatsAppLink(null, "hi"))
     }
 
     @Test

@@ -14,7 +14,6 @@ import android.provider.OpenableColumns
 import android.text.format.Formatter
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
-import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -129,12 +128,4 @@ suspend fun Context.openFile(messageId: String, name: String, content: ByteArray
         val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         startActivity(Intent.createChooser(send, null))
     }
-}
-
-/** Opens the SMS app with the text filled in. The user picks the number and sends. False if there is no such app. */
-fun Context.composeSms(text: String) = try {
-    startActivity(Intent(Intent.ACTION_SENDTO, "smsto:".toUri()).putExtra("sms_body", text))
-    true
-} catch (_: ActivityNotFoundException) {
-    false
 }

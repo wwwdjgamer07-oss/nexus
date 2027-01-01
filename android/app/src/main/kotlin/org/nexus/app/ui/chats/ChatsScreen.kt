@@ -1,5 +1,8 @@
 package org.nexus.app.ui.chats
 
+import android.content.ActivityNotFoundException
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,11 +26,14 @@ import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -37,6 +43,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.nexus.app.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.nexus.app.core.Chat
 import org.nexus.app.core.ChatsViewModel
 import org.nexus.app.core.Device
@@ -53,11 +62,36 @@ import org.nexus.app.ui.plainFieldColors
 import org.nexus.app.ui.timeLabel
 
 @Composable
-fun ChatsScreen(vm: ChatsViewModel, device: Device, mesh: MeshSwitch, onMesh: (Boolean) -> Unit, onShare: () -> Unit, onOpen: (String) -> Unit) {
+fun ChatsScreen(
+    vm: ChatsViewModel,
+    device: Device,
+    mesh: MeshSwitch,
+    onMesh: (Boolean) -> Unit,
+    onShare: () -> Unit,
+    draft: ContactDraft?,
+    onDraft: (ContactDraft?) -> Unit,
+    onScan: () -> Unit,
+    onOpen: (String) -> Unit,
+) {
     val query by vm.query.collectAsStateWithLifecycle()
     val chats by vm.results.collectAsStateWithLifecycle()
-    var adding by rememberSaveable { mutableStateOf(false) }
-    if (adding) AddContactDialog(vm) { adding = false }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val myCode by produceState("") { value = vm.contactCode() }
+    var showingCode by rememberSaveable { mutableStateOf(false) }
+    draft?.let { AddContactDialog(vm, it, onDraft, onScan) { showingCode = true } }
+    if (showingCode) MyCodeSheet(myCode) { showingCode = false }
+
+    var invited by remember { mutableStateOf<PhoneContact?>(null) }
+    val pick = rememberLauncherForActivityResult(PickPhoneNumber()) { uri ->
+        if (uri != null) scope.launch {
+            invited = withContext(Dispatchers.IO) { runCatching { context.readPhoneContact(uri) }.getOrNull() }
+            if (invited == null) Toast.makeText(context, "This contact has no phone number.", Toast.LENGTH_LONG).show()
+        }
+    }
+    invited?.let {
+        PhoneSheet(it.name, it, "Let's chat on Nexus. It works without internet, from phone to phone. Next time we meet I can give you the app. My Nexus code:\n$myCode", onShare) { invited = null }
+    }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             ScreenTitle("Chats")
@@ -67,7 +101,17 @@ fun ChatsScreen(vm: ChatsViewModel, device: Device, mesh: MeshSwitch, onMesh: (B
                     var menu by remember { mutableStateOf(false) }
                     IconButton({ menu = true }) { Glyph(R.drawable.ic_add, "Add") }
                     DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem({ Text("Add contact") }, { menu = false; adding = true })
+                        DropdownMenuItem({ Text("Add contact") }, { menu = false; onDraft(ContactDraft()) })
+                        DropdownMenuItem({ Text("Scan QR code") }, { menu = false; onScan() })
+                        DropdownMenuItem({ Text("My QR code") }, { menu = false; showingCode = true })
+                        DropdownMenuItem({ Text("Invite or message via phone") }, {
+                            menu = false
+                            try {
+                                pick.launch(Unit)
+                            } catch (_: ActivityNotFoundException) {
+                                Toast.makeText(context, "This phone has no contacts app.", Toast.LENGTH_LONG).show()
+                            }
+                        })
                         DropdownMenuItem({ Text("Share Nexus offline") }, { menu = false; onShare() })
                     }
                 }

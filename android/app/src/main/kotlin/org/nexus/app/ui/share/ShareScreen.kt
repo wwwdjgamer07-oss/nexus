@@ -3,7 +3,6 @@ package org.nexus.app.ui.share
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -38,24 +36,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.delay
 import org.nexus.app.NexusApplication
 import org.nexus.app.R
@@ -71,6 +60,7 @@ import org.nexus.app.ui.Composer
 import org.nexus.app.ui.Fact
 import org.nexus.app.ui.Glyph
 import org.nexus.app.ui.Notice
+import org.nexus.app.ui.QrCode
 import org.nexus.app.ui.Section
 import org.nexus.app.ui.theme.palette
 import kotlin.time.Duration.Companion.seconds
@@ -201,28 +191,6 @@ private fun Access(urls: Map<Reach, String>, hotspot: Hotspot, onHotspot: () -> 
             val starting = hotspot == Hotspot.Starting
             val label = if (starting) "Starting hotspot…" else "Start hotspot"
             if (url == null) Button(onHotspot, enabled = !starting) { Text(label) } else TextButton(onHotspot, enabled = !starting) { Text(label) }
-        }
-    }
-}
-
-/** Black on white in both themes, because many cameras cannot read it otherwise. */
-@Composable
-private fun QrCode(text: String, description: String) {
-    val code = remember(text) { QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 4)) }
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Canvas(
-            Modifier.size(220.dp).semantics {
-                contentDescription = description
-                role = Role.Image
-            },
-        ) {
-            drawRect(Color.White)
-            // Whole pixels, or thin lines show between the squares.
-            val cell = (size.width / code.width).toInt().toFloat()
-            val edge = (size.width - cell * code.width) / 2
-            for (y in 0 until code.height) for (x in 0 until code.width) {
-                if (code[x, y]) drawRect(Color.Black, Offset(edge + x * cell, edge + y * cell), Size(cell, cell))
-            }
         }
     }
 }

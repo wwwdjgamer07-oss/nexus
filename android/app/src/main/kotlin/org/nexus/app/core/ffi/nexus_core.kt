@@ -737,6 +737,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_nexus_core_checksum_func_device_profile(
     ): Int
+    external fun uniffi_nexus_core_checksum_func_is_contact_code(
+    ): Int
     external fun uniffi_nexus_core_checksum_func_power_mode(
     ): Int
     external fun uniffi_nexus_core_checksum_func_max_file_bytes(
@@ -856,6 +858,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_nexus_core_fn_func_device_profile(`ramMb`: Int,`freeStorageMb`: Long,`cpuCores`: Int,`hasWifiAware`: Byte,`hasStrongbox`: Byte,`powerMode`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_nexus_core_fn_func_is_contact_code(`code`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Byte
     external fun uniffi_nexus_core_fn_func_power_mode(`batteryPct`: Byte,`throttled`: Byte,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_nexus_core_fn_func_max_file_bytes(`device`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -985,6 +989,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_func_device_profile() and 0xFFFF) != 47732) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_func_is_contact_code() and 0xFFFF) != 32125) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_func_power_mode() and 0xFFFF) != 36814) {
@@ -3883,6 +3890,20 @@ public object FfiConverterSequenceTypePeerRecord: FfiConverterRustBuffer<List<Pe
         FfiConverterBoolean.lower(`hasWifiAware`),
         FfiConverterBoolean.lower(`hasStrongbox`),
         FfiConverterTypePowerMode.lower(`powerMode`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Checks a scanned code before the user is asked for a name.
+         */ fun `isContactCode`(`code`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_nexus_core_fn_func_is_contact_code(
+    
+        
+        FfiConverterString.lower(`code`),_status)
 }
     )
     }

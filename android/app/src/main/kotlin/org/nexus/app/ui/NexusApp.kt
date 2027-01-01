@@ -1,6 +1,10 @@
 package org.nexus.app.ui
 
+import android.Manifest
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -24,9 +28,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
@@ -44,9 +50,13 @@ import org.nexus.app.core.MeshViewModel
 import org.nexus.app.ui.ai.CommunityAiScreen
 import org.nexus.app.ui.calls.CallActions
 import org.nexus.app.ui.calls.CallScreen
+import org.nexus.app.core.ffi.isContactCode
 import org.nexus.app.core.ffi.maxFileBytes
+import org.nexus.app.mesh.granted
 import org.nexus.app.ui.chats.ChatsScreen
+import org.nexus.app.ui.chats.ContactDraft
 import org.nexus.app.ui.chats.ConversationScreen
+import org.nexus.app.ui.chats.ScanScreen
 import org.nexus.app.ui.mesh.MeshScreen
 import org.nexus.app.ui.settings.SettingsScreen
 import org.nexus.app.ui.share.ShareScreen
@@ -87,15 +97,42 @@ fun NexusApp(
 
     var sharing by rememberSaveable { mutableStateOf(false) }
 
-    BackHandler(sharing || openChat != null || tab != Tab.Chats) {
+    var draft by rememberSaveable { mutableStateOf<ContactDraft?>(null) }
+    var scanning by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) scanning = true
+        else Toast.makeText(context, "Scanning needs the camera. Allow it for Nexus in the phone's settings, or paste the code.", Toast.LENGTH_LONG).show()
+    }
+    // A video call needs the camera itself.
+    LaunchedEffect(call != null) { if (call != null) scanning = false }
+
+    BackHandler(scanning || sharing || openChat != null || tab != Tab.Chats) {
         when {
+            scanning -> scanning = false
             sharing -> sharing = false
             openChat != null -> openChat = null
             else -> tab = Tab.Chats
         }
     }
 
-    if (sharing) ShareScreen(device?.paused == true) { sharing = false } else AnimatedContent(
+    if (scanning) {
+        val own by produceState("") { value = chatsVm.contactCode() }
+        ScanScreen(
+            problem = {
+                when {
+                    !isContactCode(it) -> "This is not a Nexus contact code."
+                    it.trim() == own -> "This is your own code. Scan the one on your friend's phone."
+                    else -> null
+                }
+            },
+            onFound = {
+                draft = ContactDraft(draft?.name.orEmpty(), it)
+                scanning = false
+            },
+            onBack = { scanning = false },
+        )
+    } else if (sharing) ShareScreen(device?.paused == true) { sharing = false } else AnimatedContent(
         openChat,
         // Still there under the call screen, but not for screen readers.
         if (call != null) Modifier.clearAndSetSemantics {} else Modifier,
@@ -122,7 +159,7 @@ fun NexusApp(
                 onCall = { video -> chat.peerId?.let { callActions.start(it, video) } },
             )
         } else {
-            device?.let { Tabs(core, mesh, onMesh, tab, { tab = it }, chats.count { c -> c.unread > 0 }, it, deviceVm, chatsVm, theme, onTheme, { sharing = true }) { c -> openChat = c } }
+            device?.let { Tabs(core, mesh, onMesh, tab, { tab = it }, chats.count { c -> c.unread > 0 }, it, deviceVm, chatsVm, theme, onTheme, { sharing = true }, draft, { d -> draft = d }, { if (context.granted(Manifest.permission.CAMERA)) scanning = true else askCamera.launch(Manifest.permission.CAMERA) }) { c -> openChat = c } }
         }
     }
     if (call != null) CallScreen(call, media, device?.paused == true, callActions)
@@ -142,6 +179,9 @@ private fun Tabs(
     theme: NexusTheme,
     onTheme: (NexusTheme) -> Unit,
     onShare: () -> Unit,
+    draft: ContactDraft?,
+    onDraft: (ContactDraft?) -> Unit,
+    onScan: () -> Unit,
     onOpenChat: (String) -> Unit,
 ) {
     Scaffold(
@@ -167,7 +207,7 @@ private fun Tabs(
     ) { inner ->
         Box(Modifier.padding(inner).consumeWindowInsets(inner).imePadding()) {
             when (tab) {
-                Tab.Chats -> ChatsScreen(chatsVm, device, mesh, onMesh, onShare, onOpenChat)
+                Tab.Chats -> ChatsScreen(chatsVm, device, mesh, onMesh, onShare, draft, onDraft, onScan, onOpenChat)
                 Tab.Mesh -> MeshScreen(viewModel { MeshViewModel(core) }, device, mesh, onMesh)
                 Tab.Ai -> CommunityAiScreen(viewModel { CommunityAiViewModel(core) }, device)
                 Tab.Settings -> SettingsScreen(deviceVm, device, theme, onTheme, onShare)

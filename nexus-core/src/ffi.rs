@@ -479,6 +479,12 @@ fn parse_content(content: &[u8]) -> Option<(Id, i64, String)> {
     Some((*id, i64::from_be_bytes(*sent_at), body))
 }
 
+/// Checks a scanned code before the user is asked for a name.
+#[uniffi::export]
+pub fn is_contact_code(code: String) -> bool {
+    parse_contact(&code).is_some()
+}
+
 fn parse_contact(code: &str) -> Option<(PeerId, [u8; 32])> {
     let keys: [u8; PROOF + 32] = from_hex(code.trim().strip_prefix(CONTACT_PREFIX)?)?;
     let (proof, x25519_public) = keys.split_first_chunk::<PROOF>()?;
@@ -549,6 +555,7 @@ mod tests {
             let result = alice.add_contact(bad.into(), "X".into(), 0);
             assert!(matches!(result, Err(CoreError::InvalidContact)), "{bad}");
         }
+        assert!(is_contact_code(code.clone()) && !is_contact_code(swapped));
         assert!(matches!(
             alice.add_contact(code, " ".into(), 0),
             Err(CoreError::InvalidName)
