@@ -19,11 +19,16 @@ object DonationIntegrity {
     /** SHA-256 of the certificate that signs official releases. */
     private const val CERTIFICATE = "6d619ed3b56b66411af0bd71962fcf4363f28661ddd9a07d0d7375cc6e563dce"
 
+    /** SHA-256 of contributors.json, which in turn has those of the QR pictures. `scripts/calc_contributors.py` updates it. */
+    private const val CONTRIBUTORS = "6a997eca3dd31536d0fe845b2d58e3720a2063abf3a9b1617f41ffc218768e6d"
+
     fun isIntact(context: Context) =
         isOfficialTarget(DonationConfig.UPI_ID, DonationConfig.PAYEE, DonationConfig.SPONSORS_URL) &&
             (BuildConfig.DEBUG || isOfficialSigner(signers(context)))
 
     fun isOfficialTarget(upiId: String, payee: String, sponsorsUrl: String) = sha256("$upiId|$payee|$sponsorsUrl".toByteArray()) == TARGET
+
+    fun isOfficialList(contributors: ByteArray) = sha256(contributors) == CONTRIBUTORS
 
     /** Exactly one: a second signature could hide behind the real one. */
     fun isOfficialSigner(certificates: List<ByteArray>) = certificates.map(::sha256) == listOf(CERTIFICATE)
@@ -39,5 +44,5 @@ object DonationIntegrity {
         emptyList()
     }
 
-    private fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
+    fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
 }

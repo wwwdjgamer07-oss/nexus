@@ -77,6 +77,8 @@ Release builds are signed only if `android/keystore.properties` exists, with `st
 NEXUS is free and has no ads. To support it, use [GitHub Sponsors](https://github.com/sponsors/wwwdjgamer07-oss), or UPI inside
 the app under Settings, About, Support NEXUS.
 
+Donations can be split between the human contributors; AI and bots get nothing. See [how shares work](CONTRIBUTING_PAYOUTS.md).
+
 Official signed releases check where donations go and who signed the app, and offer nothing if that was changed. This protects
 against simply swapping the target in a copied APK. It is no guarantee: the source is open, so a rebuilt app can leave the check
 out. Download NEXUS only from this repository's releases.

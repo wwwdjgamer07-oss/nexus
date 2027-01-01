@@ -1,0 +1,15 @@
+{
+  "aiExcludedCount": 23,
+  "contributors": [
+    {
+      "github": "wwwdjgamer07-oss",
+      "displayName": "NEXUS Maintainer",
+      "role": "Core Maintainer",
+      "isHumanVerified": true,
+      "gitEmailSha256": [
+        "62139e15f67e7659f12f1534c755dd2a6db2db93c34c6484a73e5fc9697fd2de"
+      ],
+      "sharePercent": 100.0
+    }
+  ]
+}

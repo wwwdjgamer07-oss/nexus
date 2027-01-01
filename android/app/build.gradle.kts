@@ -59,6 +59,7 @@ android {
         compose = true
         buildConfig = true // the donation check is stricter in releases
     }
+    sourceSets["main"].assets.directories.add(rustRoot.resolve("docs/contributors").path) // who gets which share of donations
     testOptions.unitTests.isReturnDefaultValues = true // android.util.Log
 }
 

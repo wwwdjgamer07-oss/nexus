@@ -1,0 +1,2 @@
+# The app checks the digest of these, so the bytes must never change.
+docs/contributors/** -text

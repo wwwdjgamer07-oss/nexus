@@ -84,9 +84,9 @@
     "semantic_hash": ""
   },
   "android/app/build.gradle.kts": {
-    "mtime": 1798804914.941471,
-    "seen": 1798805496.6416688,
-    "ast_hash": "3e411c9a4e97ace0d8fd15090f6b4fb4",
+    "mtime": 1798806343.1849825,
+    "seen": 1798806791.6172469,
+    "ast_hash": "9af2c82f1e13b6babb662c39cc28641c",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/MainActivity.kt": {
@@ -426,9 +426,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1798804914.942471,
-    "seen": 1798805496.6772225,
-    "ast_hash": "833a9f63a00e7d76460caa022c61d774",
+    "mtime": 1798806296.3556702,
+    "seen": 1798806791.6281395,
+    "ast_hash": "7d7c4941b2a4bd27dc6491a69c2ac253",
     "semantic_hash": ""
   },
   "docs/add/index.html": {
@@ -15732,21 +15732,51 @@
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/donate/DonationIntegrity.kt": {
-    "mtime": 1798804914.7275205,
-    "seen": 1798805496.6416688,
-    "ast_hash": "5ac3f553a5c67c96b20d5c50739fa397",
+    "mtime": 1798806449.7837598,
+    "seen": 1798806791.6187515,
+    "ast_hash": "0e9f8191a248c77f93d93e504493ae87",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/org/nexus/app/donate/SupportSheet.kt": {
-    "mtime": 1798804914.7718573,
-    "seen": 1798805496.6416688,
-    "ast_hash": "13e47f98c727b77f018838edcacde369",
+    "mtime": 1798806343.114006,
+    "seen": 1798806791.6187515,
+    "ast_hash": "68e7d000ad50a023c3e75c3f4e86035a",
     "semantic_hash": ""
   },
   "android/app/src/test/kotlin/org/nexus/app/DonationTest.kt": {
-    "mtime": 1798804914.942471,
-    "seen": 1798805496.667105,
-    "ast_hash": "f65d409afebca3d0e54f0b90436fafc6",
+    "mtime": 1798806293.9391346,
+    "seen": 1798806791.625373,
+    "ast_hash": "14895d845e4c29ca0cb2e7327c86603b",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/org/nexus/app/donate/Contributors.kt": {
+    "mtime": 1798806293.6982102,
+    "seen": 1798806791.6187515,
+    "ast_hash": "d510039b66240506c1afeabcad49ac79",
+    "semantic_hash": ""
+  },
+  "docs/contributors/contributors.json": {
+    "mtime": 1798806449.7827377,
+    "seen": 1798806791.625373,
+    "ast_hash": "707a6c89bce6f8d642768bb1c3007b5a",
+    "semantic_hash": ""
+  },
+  "scripts/calc_contributors.py": {
+    "mtime": 1798806245.1459248,
+    "seen": 1798806791.6281395,
+    "ast_hash": "8e8f4157c041727355f7c635a0a7d1bf",
+    "semantic_hash": ""
+  },
+  "scripts/test_calc_contributors.py": {
+    "mtime": 1798806245.1866217,
+    "seen": 1798806791.6281395,
+    "ast_hash": "25e41baf57e3b6dd4fa6721766d7d68f",
+    "semantic_hash": ""
+  },
+  "CONTRIBUTING_PAYOUTS.md": {
+    "mtime": 1798806296.3200836,
+    "seen": 1798806791.6281395,
+    "ast_hash": "aefcb6039f7881a33edf7c34a5820bb3",
     "semantic_hash": ""
   }
 }
