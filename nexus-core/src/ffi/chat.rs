@@ -13,6 +13,10 @@ const NOT_TEXT: u8 = 0xff;
 const REACTION: u8 = 1;
 /// Message, and the one that it answers.
 const REPLY: u8 = 2;
+/// Messages that the sender read.
+const READ: u8 = 3;
+/// About 1 kB, like a longer text.
+const MAX_READ: usize = 64;
 const SIGNAL_PRIORITY: u8 = 95;
 const MAX_EMOJI: usize = 32;
 const MAX_ABOUT_CHARS: usize = 140;
@@ -266,6 +270,19 @@ impl Core {
 
 fn take_signal(private: &PrivateDb, chat: &Id, body: &[u8]) -> Result<()> {
     let (&kind, rest) = body.split_first().ok_or(CoreError::InvalidEnvelope)?;
+    if kind == READ {
+        let (messages, rest) = rest.as_chunks::<16>();
+        if messages.is_empty() || messages.len() > MAX_READ || !rest.is_empty() {
+            return Err(CoreError::InvalidEnvelope);
+        }
+        // Who does not tell others does not learn it from them, not even later.
+        if private.privacy()?.read_receipts {
+            for message in messages {
+                private.set_read(chat, message)?;
+            }
+        }
+        return Ok(());
+    }
     let (message, rest) = rest
         .split_first_chunk::<16>()
         .ok_or(CoreError::InvalidEnvelope)?;
@@ -293,6 +310,18 @@ fn take_signal(private: &PrivateDb, chat: &Id, body: &[u8]) -> Result<()> {
         }
         // From a newer version. Refusing it would only make it come again.
         _ => {}
+    }
+    Ok(())
+}
+
+pub(super) fn insert_receipts(
+    private: &PrivateDb,
+    chat: &Id,
+    messages: &[Id],
+    now: i64,
+) -> Result<()> {
+    for part in messages.chunks(MAX_READ) {
+        private.insert_signal(chat, &[&[READ][..], &part.concat()].concat(), now)?;
     }
     Ok(())
 }
@@ -330,14 +359,14 @@ pub(super) fn flush_signals(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::stickers::tests::webp;
     use super::super::tests::{dir, open};
     use super::*;
 
     const HOUR: i64 = 3_600_000;
 
-    fn run(a: &Link, b: &Link, now: i64) {
+    pub(in crate::ffi) fn run(a: &Link, b: &Link, now: i64) {
         loop {
             let mut idle = true;
             for (from, to) in [(a, b), (b, a)] {
@@ -352,7 +381,7 @@ mod tests {
         }
     }
 
-    fn meet(a: &Arc<Core>, b: &Arc<Core>, now: i64) -> (Arc<Link>, Arc<Link>) {
+    pub(in crate::ffi) fn meet(a: &Arc<Core>, b: &Arc<Core>, now: i64) -> (Arc<Link>, Arc<Link>) {
         let links = (
             a.clone().open_link(true, 500).unwrap(),
             b.clone().open_link(false, 500).unwrap(),
@@ -361,7 +390,7 @@ mod tests {
         links
     }
 
-    fn friends(name: &str) -> (Arc<Core>, Arc<Core>, String, String) {
+    pub(in crate::ffi) fn friends(name: &str) -> (Arc<Core>, Arc<Core>, String, String) {
         let (a, b) = (
             open(&dir(&format!("{name}-a"))),
             open(&dir(&format!("{name}-b"))),
@@ -371,7 +400,7 @@ mod tests {
         (a, b, to_b, to_a)
     }
 
-    fn chat(core: &Core, now: i64) -> ChatRecord {
+    pub(in crate::ffi) fn chat(core: &Core, now: i64) -> ChatRecord {
         core.chats(now).unwrap().remove(0)
     }
 

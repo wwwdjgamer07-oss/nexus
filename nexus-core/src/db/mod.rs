@@ -12,7 +12,7 @@ pub use crate::crypto::{Hash, PeerId, Signature};
 use crate::device::{DeviceProfile, DeviceTier, PowerMode};
 
 mod signed;
-pub use chat::Details;
+pub use chat::{Details, Privacy};
 pub use files::{FILE_PART, FileInfo, FileState};
 pub use signed::{CommunityDoc, GatewayBeacon};
 
@@ -25,6 +25,7 @@ const PRIVATE_MIGRATIONS: &[&str] = &[
     include_str!("migrations/private_006.sql"),
     include_str!("migrations/private_007.sql"),
     include_str!("migrations/private_008.sql"),
+    include_str!("migrations/private_009.sql"),
 ];
 const SHARED_MIGRATIONS: &[&str] = &[
     include_str!("migrations/shared_001.sql"),
@@ -737,6 +738,19 @@ impl PrivateDb {
             params![id, self.seal("conversations.title", id, title.as_bytes())?],
         )?;
         Ok(())
+    }
+
+    /// Messages from others that the user did not see yet, oldest first.
+    pub fn unread(&self, id: &Id) -> Result<Vec<Id>> {
+        Ok(self
+            .conn
+            .prepare(
+                "SELECT m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id
+                 WHERE c.id = ?1 AND m.sender_id IS NOT NULL AND m.rowid > c.read_up_to
+                 ORDER BY m.rowid",
+            )?
+            .query_map([id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn mark_read(&self, id: &Id) -> Result<()> {

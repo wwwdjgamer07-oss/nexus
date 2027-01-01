@@ -68,6 +68,7 @@ class NexusApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        scope.launch { callEffects.onScreen.collect(core::setOnScreen) }
         // Files opened earlier were decrypted for other apps.
         scope.launch(Dispatchers.IO) {
             openedFiles.deleteRecursively()

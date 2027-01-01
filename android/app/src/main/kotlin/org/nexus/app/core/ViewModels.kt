@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.nexus.app.core.ffi.Privacy
 import org.nexus.app.core.ffi.ProfileRecord
 import org.nexus.app.core.ffi.StickerRecord
 
@@ -111,6 +112,11 @@ class ChatsViewModel(private val core: CoreRepository) : ViewModel() {
 
     suspend fun contactCode() = core.contactCode()
 
+    /** Null once the user stops. */
+    fun typing(chatId: String?) {
+        viewModelScope.launch { attempt { core.setTyping(chatId) } }
+    }
+
     suspend fun acceptFriend(peerId: String) = attempt { core.requestFriend(peerId) }
 
     suspend fun declineFriend(peerId: String) = attempt { core.declineFriend(peerId) }
@@ -130,6 +136,12 @@ class ProfileViewModel(private val core: CoreRepository) : ViewModel() {
     val profile = core.profile
 
     suspend fun save(profile: ProfileRecord) = attempt { core.setProfile(profile) }
+
+    val privacy = core.privacy
+
+    fun setPrivacy(privacy: Privacy) {
+        viewModelScope.launch { attempt { core.setPrivacy(privacy) } }
+    }
 }
 
 class MeshViewModel(private val core: CoreRepository) : ViewModel() {

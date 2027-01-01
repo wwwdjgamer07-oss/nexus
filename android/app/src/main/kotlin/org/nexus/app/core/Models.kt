@@ -37,6 +37,8 @@ data class Message(
     /** The message that this one answers. It may not be here. */
     val replyTo: String? = null,
     val starred: Boolean = false,
+    /** Ours, and the friend said that they read it. */
+    val read: Boolean = false,
 )
 
 data class Starred(val chatId: String, val chatName: String, val message: Message)
@@ -61,6 +63,10 @@ data class Chat(
     val wallpaper: Int = 0,
     /** New messages disappear after this time. 0 = never. */
     val keepHours: Int = 0,
+    /** Connected right now, and with Nexus open. This and the next two only if both sides share it. */
+    val online: Boolean = false,
+    val typing: Boolean = false,
+    val lastSeen: Long? = null,
 )
 
 /** Fastest first. */

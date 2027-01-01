@@ -112,6 +112,7 @@ fn databases_are_isolated() {
             "mail_state",
             "stickers",
             "friend_profiles",
+            "privacy",
             "reactions",
             "replies",
             "signals",

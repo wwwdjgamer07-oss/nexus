@@ -656,6 +656,32 @@ class CoreTest {
     }
 
     @Test
+    fun ticksTypingAndPresenceAreLive() = runBlocking<Unit> {
+        val (alice, bob) = start() to start()
+        bob.repo.setOnScreen(true)
+        val toBob = befriend(alice, bob)
+        connect(alice, bob)
+        alice.repo.chats.until { it.single().online }
+        alice.repo.send(toBob, "hi")
+        val toAlice = bob.repo.chats.until { it.single().messages.isNotEmpty() }.single().id
+        assertFalse(alice.repo.chats.until { it.single().messages.single().delivery == Delivery.DELIVERED }.single().messages.single().read)
+        bob.repo.setTyping(toAlice)
+        alice.repo.chats.until { it.single().typing }
+        bob.repo.markRead(toAlice)
+        alice.repo.chats.until { it.single().messages.single().read }
+        bob.repo.setTyping(null)
+        alice.repo.chats.until { !it.single().typing }
+
+        // Hidden on either side.
+        alice.repo.setPrivacy(alice.repo.privacy.value!!.copy(presence = false))
+        alice.repo.chats.until { !it.single().online && it.single().lastSeen == null }
+        alice.repo.setPrivacy(alice.repo.privacy.value!!.copy(presence = true))
+        alice.repo.chats.until { it.single().online && it.single().lastSeen != null }
+        bob.repo.setPrivacy(bob.repo.privacy.value!!.copy(presence = false))
+        alice.repo.chats.until { !it.single().online && it.single().lastSeen == null }
+    }
+
+    @Test
     fun stickersArriveWhileSavingPowerAndCanBeKept() = runBlocking {
         val (alice, bob) = start() to start()
         val chat = befriend(alice, bob)

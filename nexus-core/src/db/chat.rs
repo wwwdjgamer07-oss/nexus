@@ -27,6 +27,18 @@ pub struct Details {
     pub avatar: Option<Vec<u8>>,
 }
 
+/// What the user shares with friends, and what may arrive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct Privacy {
+    pub read_receipts: bool,
+    pub typing: bool,
+    /// Online, and last seen.
+    pub presence: bool,
+    /// Photos and files also come over Bluetooth, not only over Wi-Fi. Voice notes and
+    /// stickers are small and always come.
+    pub media_always: bool,
+}
+
 /// Waits to be queued.
 pub struct Signal {
     pub id: Id,
@@ -217,6 +229,48 @@ impl PrivateDb {
         )?)
     }
 
+    /// Only a message that we sent in this chat.
+    pub fn set_read(&self, chat: &Id, message: &Id) -> Result<()> {
+        self.conn.execute(
+            "UPDATE messages SET read = 1
+             WHERE id = ?1 AND conversation_id = ?2 AND sender_id IS NULL",
+            [message, chat],
+        )?;
+        Ok(())
+    }
+
+    /// Our messages that the friend read.
+    pub fn read_ids(&self, chat: &Id) -> Result<HashSet<Id>> {
+        Ok(self
+            .conn
+            .prepare("SELECT id FROM messages WHERE read = 1 AND conversation_id = ?1")?
+            .query_map([chat], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn privacy(&self) -> Result<Privacy> {
+        Ok(self.conn.query_row(
+            "SELECT read_receipts, typing, presence, media_always FROM privacy",
+            [],
+            |r| {
+                Ok(Privacy {
+                    read_receipts: r.get(0)?,
+                    typing: r.get(1)?,
+                    presence: r.get(2)?,
+                    media_always: r.get(3)?,
+                })
+            },
+        )?)
+    }
+
+    pub fn set_privacy(&self, p: &Privacy) -> Result<()> {
+        self.conn.execute(
+            "UPDATE privacy SET read_receipts = ?1, typing = ?2, presence = ?3, media_always = ?4",
+            [p.read_receipts, p.typing, p.presence, p.media_always],
+        )?;
+        Ok(())
+    }
+
     // ---- Signals
 
     pub fn insert_signal(&self, chat: &Id, body: &[u8], now: i64) -> Result<()> {
@@ -399,6 +453,36 @@ impl PrivateDb {
             ],
         )?;
         Ok(())
+    }
+
+    pub fn last_seen(&self, peer: &PeerId) -> Result<Option<i64>> {
+        let found: Option<Option<i64>> = self
+            .conn
+            .query_row(
+                "SELECT last_seen FROM friend_profiles WHERE peer_id = ?1",
+                [peer],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(found.flatten())
+    }
+
+    pub fn set_last_seen(&self, peer: &PeerId, at: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO friend_profiles (peer_id, last_seen) VALUES (?1, ?2)
+             ON CONFLICT DO UPDATE SET last_seen = excluded.last_seen",
+            params![peer, at],
+        )?;
+        Ok(())
+    }
+
+    /// False if there was nothing to forget.
+    pub fn forget_last_seen(&self, peer: &PeerId) -> Result<bool> {
+        Ok(self.conn.execute(
+            "UPDATE friend_profiles SET last_seen = NULL
+             WHERE peer_id = ?1 AND last_seen IS NOT NULL",
+            [peer],
+        )? > 0)
     }
 
     /// Plain hashes would show who uses the same picture elsewhere.

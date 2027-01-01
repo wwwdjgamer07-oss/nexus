@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
+use super::privacy::Presence;
 use super::{Core, CoreError, MESSAGE_TTL_MS, Received, Result, lock, to_hex};
 use crate::crypto::{Envelope, Handshake, PeerId, Session};
 use crate::db::{DbError, Delivery, FILE_PRIORITY, GatewayBeacon};
@@ -70,6 +71,8 @@ const DETAILS: u8 = 18;
 /// The avatar named in `DETAILS` is missing.
 const AVATAR_WANTED: u8 = 19;
 const AVATAR: u8 = 20;
+/// To friends only: whether the sender is there, or hides it, then whether they type to us.
+const PRESENCE: u8 = 21;
 pub(super) const MAX_TUNNEL: usize = 16 * 1024;
 /// Renewed with every hello, so it ends soon after the gateway is gone.
 const GATEWAY_LIFETIME_MS: i64 = 11 * 60_000;
@@ -325,6 +328,8 @@ pub struct LinkUpdate {
     pub tunnel: Option<TunnelFrame>,
     /// From a friend.
     pub wifi: Option<WifiOffer>,
+    /// From a friend.
+    pub presence: Option<Presence>,
 }
 
 enum Phase {
@@ -365,6 +370,12 @@ struct State {
     call: Option<CallSignal>,
     tunnel: Option<TunnelFrame>,
     wifi: Option<WifiOffer>,
+    presence: Option<Presence>,
+    /// Versions of what we told last, to notice changes cheaply, and what it was.
+    presence_checked: Option<(u32, u32)>,
+    presence_told: Option<[u8; 2]>,
+    peer_online: bool,
+    bluetooth: bool,
     tunnel_out: VecDeque<Vec<u8>>,
     /// The last [`Core::profile_version`] that the other side was told.
     introduced: u32,
@@ -373,6 +384,7 @@ struct State {
     /// Who is at the other end, once that is proven.
     linked: Option<PeerId>,
     last_used: i64,
+    last_heard: i64,
 }
 
 #[derive(uniffi::Object)]
@@ -387,6 +399,7 @@ impl Link {
     pub fn receive(&self, packet: Vec<u8>, now: i64) -> Result<LinkUpdate> {
         let mut state = lock(&self.state);
         state.last_used = now;
+        state.last_heard = now;
         let result = self.handle_packet(&mut state, &packet, now);
         if result.is_err() {
             state.phase = Phase::Broken;
@@ -402,6 +415,7 @@ impl Link {
             call: state.call.take(),
             tunnel: state.tunnel.take(),
             wifi: state.wifi.take(),
+            presence: state.presence.take(),
         })
     }
 
@@ -481,7 +495,18 @@ impl Link {
 
     /// With two connections to one device, only the faster one should carry messages.
     pub fn set_carries_messages(&self, on: bool) {
-        lock(&self.state).carries_messages = on;
+        let mut state = lock(&self.state);
+        if on && !state.carries_messages {
+            // The other link may have told something newer meanwhile.
+            state.presence_checked = None;
+            state.presence_told = None;
+        }
+        state.carries_messages = on;
+    }
+
+    /// The user may want no files over this link.
+    pub fn set_bluetooth(&self) {
+        lock(&self.state).bluetooth = true;
     }
 }
 
@@ -489,6 +514,9 @@ impl Drop for Link {
     fn drop(&mut self) {
         let state = lock(&self.state);
         if let Some(peer) = state.linked {
+            if state.peer_online {
+                self.core.presence_lost(&peer, state.last_heard);
+            }
             self.core.link_closed(peer, state.last_used);
         }
     }
@@ -515,11 +543,17 @@ impl Link {
             call: None,
             tunnel: None,
             wifi: None,
+            presence: None,
+            presence_checked: None,
+            presence_told: None,
+            peer_online: false,
+            bluetooth: false,
             tunnel_out: VecDeque::new(),
             introduced: 0,
             gateway_told: false,
             linked: None,
             last_used: 0,
+            last_heard: 0,
         };
         let handshake = if initiator {
             let mut handshake = Handshake::initiator(&core.identity)?;
@@ -640,9 +674,17 @@ impl Link {
                 let id = i64::from_be_bytes(r.take()?);
                 let ttl_ms = u32::from_be_bytes(r.take()?);
                 let dest: PeerId = r.take()?;
-                let outcome = self.accept_message(&dest, r.0, ttl_ms, kind == FILE_PART, now);
+                let is_file = kind == FILE_PART;
+                let outcome = if is_file
+                    && dest == self.core.identity.peer_id()
+                    && self.waits_for_wifi(state)?
+                {
+                    Outcome::FilesPaused
+                } else {
+                    self.accept_message(&dest, r.0, ttl_ms, is_file, now)
+                };
                 state.files_turned_away |=
-                    outcome == Outcome::FilesPaused && lock(&self.core.shared).files_paused();
+                    outcome == Outcome::FilesPaused && self.refuses_files(state)?;
                 state
                     .frames
                     .push_back([&[ACK][..], &id.to_be_bytes(), &[outcome as u8]].concat());
@@ -698,6 +740,18 @@ impl Link {
                 Ok(false)
             }
             AVATAR => self.core.take_avatar(peer, r.0),
+            PRESENCE => {
+                let told = r.take()?;
+                let taken = self
+                    .core
+                    .take_presence(peer, told, state.peer_online, now)?;
+                let Some((presence, changed)) = taken else {
+                    return Ok(false);
+                };
+                state.peer_online = presence.online;
+                state.presence = Some(presence);
+                Ok(changed)
+            }
             GATEWAY_OFF => {
                 r.end()?;
                 // shortcut: a third phone may repeat the old beacon until it expires, in 11 minutes
@@ -736,6 +790,14 @@ impl Link {
             // A newer version may add frames; old ones ignore them.
             _ => Ok(false),
         }
+    }
+
+    fn waits_for_wifi(&self, state: &State) -> Result<bool> {
+        Ok(state.bluetooth && !self.core.media_over_bluetooth()?)
+    }
+
+    fn refuses_files(&self, state: &State) -> Result<bool> {
+        Ok(self.waits_for_wifi(state)? || lock(&self.core.shared).files_paused())
     }
 
     /// A failure here is an answer to the sender, not a reason to drop the link.
@@ -835,7 +897,7 @@ impl Link {
             state.introduced = 0;
             state.gateway_told &= !gateway;
         }
-        if state.files_turned_away && !lock(&self.core.shared).files_paused() {
+        if state.files_turned_away && !self.refuses_files(state)? {
             state.files_turned_away = false;
             state.frames.push_back(vec![FILES_RESUMED]);
         }
@@ -847,6 +909,18 @@ impl Link {
             state.frames.push_back(frame);
             if let Some(details) = self.core.details_for(&peer)? {
                 state.frames.push_back([&[DETAILS][..], &details].concat());
+            }
+        }
+        // Becoming friends changes the first version.
+        let check = (version, self.core.presence_version.load(Ordering::Relaxed));
+        if state.carries_messages && state.presence_checked != Some(check) {
+            state.presence_checked = Some(check);
+            let told = self.core.presence_for(&peer)?;
+            if let Some(told) = told
+                && state.presence_told != Some(told)
+            {
+                state.presence_told = Some(told);
+                state.frames.push_back([&[PRESENCE][..], &told].concat());
             }
         }
         if state.gateway_told != gateway {

@@ -201,6 +201,7 @@ class Mesh(private val core: NexusCoreRepository) {
         running.update { it + (pipe.radio to (it[pipe.radio] ?: 0) + 1) }
         try {
             link = core.openLink(pipe.initiator, pipe.maxPacket)
+            if (pipe.radio == Radio.Ble) link.setBluetooth()
             withContext(Dispatchers.IO) { exchange(pipe, link, onPeer) }
         } catch (e: CancellationException) {
             throw e
@@ -217,6 +218,11 @@ class Mesh(private val core: NexusCoreRepository) {
             linkChanges.update { it + 1 }
             pipe.close()
             link?.close()
+            val gone = synchronized(entries) { core.presence.value.keys - entries.map { it.peerId }.toSet() }
+            if (gone.isNotEmpty()) {
+                core.presence.update { it - gone }
+                core.onMeshChange() // the core noted when they were last seen
+            }
         }
     }
 
@@ -261,6 +267,8 @@ class Mesh(private val core: NexusCoreRepository) {
             if (tunnel != null && peerId != null) tunnels.send(TunnelMessage(peerId, pipe, tunnel))
             val wifi = update.wifi
             if (wifi != null && peerId != null) wifiOffers.update { if (wifi.ssid.isEmpty()) it - peerId else it + (peerId to wifi) }
+            val presence = update.presence
+            if (presence != null && peerId != null) core.presence.update { it + (peerId to presence) }
             if (update.changed) {
                 synchronized(entries) { entries.find { it.link === link } }?.let(::tellWifi)
                 val relaysFor = link.relaysFor(System.currentTimeMillis()).toSet()

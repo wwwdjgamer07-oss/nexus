@@ -1,17 +1,17 @@
 # Graph Report - nexus  (2027-01-01)
 
 ## Corpus Check
-- 105 files · ~139,106 words
+- 107 files · ~142,881 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 46 file(s) not represented in the graph (top: .xml 36, (none) 4, .properties 2)
 
 ## Summary
-- 3037 nodes · 7555 edges · 201 communities (71 shown, 130 thin omitted)
-- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 248 edges (avg confidence: 0.79)
+- 3103 nodes · 7714 edges · 210 communities (79 shown, 131 thin omitted)
+- Extraction: 96% EXTRACTED · 4% INFERRED · 0% AMBIGUOUS · INFERRED: 274 edges (avg confidence: 0.79)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `4f2078db`
+- Built from commit: `e5d80499`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -28,7 +28,7 @@
 - Identity
 - PeerId
 - phase2.rs
-- .status
+- PeerId
 - Phase 1 audit (2026-12-31)
 - PhoneInvite.kt
 - LocalSharing.kt
@@ -41,90 +41,96 @@
 - ScanScreen.kt
 - MeshService.kt
 - Files.kt
-- BleRadio.kt
-- .handle_frame
+- Server
+- DeviceProfile
 - Call
 - CargoNdkBuild
 - DeviceReader.kt
 - IntegrityCheckingUniffiLib
 - ByteBuffer
-- WorldRelay.kt
+- NexusCoreRepository.kt
 - ffi.rs
 - link.rs
-- ShareServer.kt
+- BleRadio.kt
 - crypto/mod.rs
 - NsdServiceInfo
 - .get
 - nexus_core.kt
-- ChatsScreen
-- Core
+- Components.kt
+- privacy.rs
 - LanRadio.kt
 - Theme.kt
 - StorageKey.kt
-- BleRadio
+- Client
 - Calls
-- SettingsScreen.kt
-- Internet.kt
+- MeshScreen.kt
+- phase1_db.rs
 - verify
 - ffi/files.rs
-- WebRtcMedia.kt
 - DirectRadio.kt
 - CoreError
-- Step
-- CoreRepository
+- BleRadio
+- ViewModels.kt
 - ffi/mail.rs
 - StickerFiles.kt
 - Id
-- NetworkCallback
-- Delivery
+- ffi/chat.rs
+- Gateway.kt
 - VoicePlayer
 - Link
-- PrivateDb
+- db/chat.rs
 - Core
-- ChatExtras.kt
+- CallScreen.kt
 - kotlin
 - only_message
 - UniffiLib
 - WebRtcMedia
 - Observer
 - MediaTest.kt
-- WifiOffer
+- Identity
 - CallSignal
-- ForeignBytes
+- UniffiRustCallStatus
 - Mesh.kt
 - ffi/stickers.rs
-- .from
+- StickerMaker
+- DiscoveryListener
 - AwareRadio.kt
-- CoreTest.kt
 - Outcome
 - SdpObserver
-- ioexception
-- Phase 7: swarm AI
+- CoreTest.kt
+- Energy-proportional design
 - CameraSwitchHandler
 - .handle_frame
 - MediaTest
+- MeshService.kt
 - MainActivity
-- MeshService
-- UniffiCleaner
-- NexusApplication.kt
-- Android.kt
-- ffi/chat.rs
-- src/mail.rs
+- OpenMoji.kt
+- CallMedia
+- Phase 7: swarm AI
+- CallPhase
+- Repo
+- from_hex
+- Shape
 - uniffiRustCall
-- CryptoError
+- CoreRepository
+- Avatars
+- Roadmap
+- NEXUS
+- VideoFeed
+- Session
 - friends.rs
 
 ## God Nodes (most connected - your core abstractions)
-1. `UniffiLib` - 125 edges
-2. `PeerId` - 99 edges
-3. `Result` - 84 edges
-4. `RustBuffer` - 78 edges
-5. `PrivateDb` - 75 edges
-6. `Id` - 67 edges
-7. `IntegrityCheckingUniffiLib` - 64 edges
-8. `uniffiCheckApiChecksums()` - 59 edges
+1. `UniffiLib` - 130 edges
+2. `PeerId` - 106 edges
+3. `Result` - 85 edges
+4. `RustBuffer` - 81 edges
+5. `PrivateDb` - 77 edges
+6. `Id` - 71 edges
+7. `IntegrityCheckingUniffiLib` - 69 edges
+8. `uniffiCheckApiChecksums()` - 64 edges
 9. `SharedDb` - 54 edges
-10. `CoreRepository` - 39 edges
+10. `CoreInterface` - 43 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `1. The wall between the two databases` --references--> `Repo`  [INFERRED]
@@ -135,8 +141,8 @@
   docs/PHASE1_AUDIT.md → android/app/src/main/kotlin/org/nexus/app/calls/MediaBridge.kt
 - `read()` --calls--> `DeviceReadings`  [INFERRED]
   android/app/src/main/kotlin/org/nexus/app/core/DeviceReader.kt → android/app/src/main/kotlin/org/nexus/app/core/Models.kt
-- `ConversationScreen()` --calls--> `close()`  [INFERRED]
-  android/app/src/main/kotlin/org/nexus/app/ui/chats/ConversationScreen.kt → android/app/src/main/kotlin/org/nexus/app/core/ffi/nexus_core.kt
+- `Screens()` --calls--> `Notice()`  [INFERRED]
+  android/app/src/main/kotlin/org/nexus/app/ui/NexusApp.kt → android/app/src/main/kotlin/org/nexus/app/ui/Components.kt
 
 ## Import Cycles
 - 1-file cycle: `nexus-core/src/crypto/mod.rs -> nexus-core/src/crypto/mod.rs`
@@ -147,25 +153,31 @@
 - 2-file cycle: `nexus-core/src/ffi.rs -> nexus-core/src/ffi/mail.rs -> nexus-core/src/ffi.rs`
 - 3-file cycle: `nexus-core/src/ffi.rs -> nexus-core/src/ffi/files.rs -> nexus-core/src/ffi/stickers.rs -> nexus-core/src/ffi.rs`
 - 3-file cycle: `nexus-core/src/ffi.rs -> nexus-core/src/ffi/mail.rs -> nexus-core/src/ffi/link.rs -> nexus-core/src/ffi.rs`
+- 3-file cycle: `nexus-core/src/ffi.rs -> nexus-core/src/ffi/link.rs -> nexus-core/src/ffi/privacy.rs -> nexus-core/src/ffi.rs`
 - 3-file cycle: `nexus-core/src/db/files.rs -> nexus-core/src/shard/mod.rs -> nexus-core/src/db/mod.rs -> nexus-core/src/db/files.rs`
+- 4-file cycle: `nexus-core/src/ffi.rs -> nexus-core/src/ffi/mail.rs -> nexus-core/src/ffi/link.rs -> nexus-core/src/ffi/privacy.rs -> nexus-core/src/ffi.rs`
+- 4-file cycle: `nexus-core/src/ffi.rs -> nexus-core/src/ffi/link.rs -> nexus-core/src/ffi/privacy.rs -> nexus-core/src/ffi/chat.rs -> nexus-core/src/ffi.rs`
+- 4-file cycle: `nexus-core/src/ffi.rs -> nexus-core/src/ffi/link.rs -> nexus-core/src/ffi/privacy.rs -> nexus-core/src/ffi/friends.rs -> nexus-core/src/ffi.rs`
+- 5-file cycle: `nexus-core/src/ffi.rs -> nexus-core/src/ffi/mail.rs -> nexus-core/src/ffi/link.rs -> nexus-core/src/ffi/privacy.rs -> nexus-core/src/ffi/chat.rs -> nexus-core/src/ffi.rs`
+- 5-file cycle: `nexus-core/src/ffi.rs -> nexus-core/src/ffi/mail.rs -> nexus-core/src/ffi/link.rs -> nexus-core/src/ffi/privacy.rs -> nexus-core/src/ffi/friends.rs -> nexus-core/src/ffi.rs`
 
-## Communities (201 total, 130 thin omitted)
+## Communities (210 total, 131 thin omitted)
 
 ### Community 1 - "ProfileSection.kt"
-Cohesion: 0.11
-Nodes (8): Avatar(), Avatars, initials(), drawMiddle(), drawnAvatar(), picture(), ProfileEditor(), ProfileSection()
+Cohesion: 0.07
+Nodes (8): AddContactDialog(), Avatar(), initials(), drawMiddle(), drawnAvatar(), picture(), ProfileEditor(), ProfileSection()
 
 ### Community 2 - "db/mod.rs"
-Cohesion: 0.05
-Nodes (36): apply_limits(), Conversation, AuthorOverAllowance, every_connection_gets_the_required_pragmas(), lkq_item(), text_enum!, MAX_BEACON_LIFETIME_MS, migrate() (+28 more)
+Cohesion: 0.10
+Nodes (21): apply_limits(), every_connection_gets_the_required_pragmas(), text_enum!, MAX_BEACON_LIFETIME_MS, migrate(), newer_schema_is_refused(), open(), phase_1_databases_upgrade_without_losing_rows() (+13 more)
 
 ### Community 3 - "NexusApp.kt"
 Cohesion: 0.05
-Nodes (17): DeviceViewModel, askForBluetooth(), granted(), ContactDraft, contactCodeIn(), NexusApp(), Screens(), Tab (+9 more)
+Nodes (15): DeviceViewModel, ContactDraft, contactCodeIn(), MeshSwitch, Denied, Off, On, NexusApp() (+7 more)
 
 ### Community 4 - "CoreError"
-Cohesion: 0.15
-Nodes (13): DbError, BadBeaconExpiry, CapExceeded, Crypto, GatewaysFull, IntelligencePaused, InvalidSignature, MalformedDoc (+5 more)
+Cohesion: 0.08
+Nodes (25): CryptoError, BadRecipientKey, Decrypt, Encrypt, HandshakeIncomplete, InvalidSignature, MalformedEnvelope, MalformedHandshake (+17 more)
 
 ### Community 5 - "CLAUDE.md"
 Cohesion: 0.40
@@ -173,79 +185,87 @@ Nodes (4): Current Build Order (STRICT), graphify, Non-Negotiable Architecture C
 
 ### Community 9 - "ConversationScreen.kt"
 Cohesion: 0.05
-Nodes (4): AddContactDialog(), MicButton(), timeLabel(), StarredScreen()
+Nodes (9): Message, Starred, askForBluetooth(), askForWifi(), granted(), GuestMessage, isStuck(), StarredScreen() (+1 more)
 
 ### Community 10 - "Identity"
-Cohesion: 0.13
-Nodes (17): claiming_someone_elses_identity_fails(), connect(), each_session_has_its_own_keys(), Envelope, envelope_is_unreadable_to_anyone_but_the_recipient(), envelope_round_trips_and_names_its_sender(), envelope_statement(), envelope_tampering_is_detected_everywhere() (+9 more)
+Cohesion: 0.18
+Nodes (12): each_session_has_its_own_keys(), envelope_is_unreadable_to_anyone_but_the_recipient(), envelope_key(), envelope_round_trips_and_names_its_sender(), envelope_statement(), envelope_tampering_is_detected_everywhere(), noise_xx_authenticates_both_peers_and_round_trips(), recipient_cannot_forward_a_message_as_if_sent_to_someone_else() (+4 more)
 
 ### Community 11 - "PeerId"
-Cohesion: 0.08
-Nodes (27): PeerId, SealedIdentity, PrivateDb, Candidate, AGING_UNIT_MS, B, BETA, C (+19 more)
+Cohesion: 0.11
+Nodes (24): AGING_UNIT_MS, B, BETA, C, close(), encounters_follow_equation_1(), forwarding_weighs_battery_signal_and_buffer(), GAMMA (+16 more)
 
 ### Community 12 - "phase2.rs"
-Cohesion: 0.07
-Nodes (48): PowerMode, Balanced, Conservation, HighPerf, device_profile(), power_mode(), review_quarantine(), ReviewReport (+40 more)
+Cohesion: 0.14
+Nodes (22): review_quarantine(), beacons_are_verified_and_expire(), conservation_leaves_docs_pending(), coordinator_gives_trusted_peers_the_larger_allowance(), coordinator_promotes_only_validly_signed_docs(), db_path(), doc(), doc_of() (+14 more)
 
-### Community 13 - ".status"
-Cohesion: 0.29
-Nodes (4): StrangerRecord, GatewayRecord, PeerRecord, StatusRecord
+### Community 13 - "PeerId"
+Cohesion: 0.09
+Nodes (9): PeerId, SealedIdentity, Signature, verify(), PrivateDb, Candidate, QuarantineItem, CommunityDoc (+1 more)
 
 ### Community 14 - "Phase 1 audit (2026-12-31)"
 Cohesion: 0.12
 Nodes (16): Considered and rejected, Crates and platform, Encryption at rest for `private.db`, Helpers, LKQ split by plane, Open, Phase 1 audit (2026-12-31), Phase 2 hardening (+8 more)
 
 ### Community 16 - "PhoneInvite.kt"
-Cohesion: 0.11
-Nodes (12): MyCodeSheet(), Choice(), composeSms(), invitation(), inviteLink(), inviteWithQr(), openWhatsApp(), PhoneContact (+4 more)
+Cohesion: 0.14
+Nodes (13): MyCodeSheet(), Choice(), composeSms(), invitation(), inviteLink(), inviteWithQr(), openWhatsApp(), PhoneContact (+5 more)
 
 ### Community 17 - "LocalSharing.kt"
-Cohesion: 0.09
-Nodes (18): credentials(), escaped(), Hotspot, Failed, Off, On, Starting, LocalAddress (+10 more)
+Cohesion: 0.10
+Nodes (17): sameNetwork(), credentials(), escaped(), Hotspot, Failed, Off, On, Starting (+9 more)
 
 ### Community 18 - "uniffiRustCallWithError"
 Cohesion: 0.08
-Nodes (26): `addContact`(), `avatar`(), callWithHandle(), `chats`(), `fileContent`(), `markRead`(), `openLink`(), `ownProfile`() (+18 more)
+Nodes (25): `addContact`(), `avatar`(), callWithHandle(), `chats`(), `fileContent`(), `openLink`(), `ownProfile`(), `pinMessage`() (+17 more)
 
 ### Community 19 - "CoreRepository"
 Cohesion: 0.08
-Nodes (24): Answer, Contact, Gateway, MeshState, Neighbour, Radio, Ble, Lan (+16 more)
+Nodes (20): Contact, Gateway, MeshState, Neighbour, Radio, Ble, Lan, WifiAware (+12 more)
 
 ### Community 21 - "Gateway.kt"
-Cohesion: 0.08
-Nodes (9): connectTarget(), Gateway, Budget, Dht, Key, Stream, parseTarget(), readHead() (+1 more)
+Cohesion: 0.10
+Nodes (8): Gateway, Budget, Dht, Key, Stream, GuestRoom, ShareServer, Request
 
 ### Community 22 - "Result"
-Cohesion: 0.09
-Nodes (11): FriendRequest, Declined, Received, Sent, Message, Peer, private_text_is_unreadable_on_disk_and_bound_to_its_row(), PrivateDb (+3 more)
+Cohesion: 0.07
+Nodes (11): Conversation, Delivery, Delivered, Failed, Queued, Sent, Message, Peer (+3 more)
 
 ### Community 23 - "SharedDb"
-Cohesion: 0.07
-Nodes (13): Signature, counters_always_equal_the_real_sums(), NotPending, LkqItem, LkqKind, EmbeddingSync, IntelDoc, UserMessage (+5 more)
+Cohesion: 0.10
+Nodes (14): Envelope, counters_always_equal_the_real_sums(), NotPending, lkq_item(), LkqItem, LkqKind, EmbeddingSync, IntelDoc (+6 more)
 
 ### Community 24 - "MediaDrawer.kt"
 Cohesion: 0.09
-Nodes (10): EmojiGrid(), GifTab(), kept(), MediaDrawer(), phoneEmoji(), RemoveDialog(), StickerImage(), StickerTab() (+2 more)
+Nodes (10): StickersViewModel, EmojiGrid(), GifTab(), heading(), kept(), MediaDrawer(), phoneEmoji(), RemoveDialog() (+2 more)
 
 ### Community 25 - "ScanScreen.kt"
 Cohesion: 0.07
 Nodes (3): decodeQr(), readQr(), ScanScreen()
 
+### Community 26 - "MeshService.kt"
+Cohesion: 0.17
+Nodes (3): CallEffects, Call, CallService
+
 ### Community 27 - "Files.kt"
-Cohesion: 0.18
+Cohesion: 0.22
 Nodes (7): compressPhoto(), decodeOnAndroid8(), decodePhoto(), openFile(), photoSize(), readAttachment(), readFile()
 
-### Community 28 - "BleRadio.kt"
+### Community 28 - "Server"
+Cohesion: 0.18
+Nodes (4): Server, ServerPipe, quietly(), usable()
+
+### Community 29 - "DeviceProfile"
 Cohesion: 0.09
-Nodes (4): ScanCallback, Server, ServerPipe, usable()
+Nodes (17): caps_follow_tier_and_shrink_with_free_storage(), DeviceLimits, DeviceProfile, DeviceTier, High, Low, Mid, LOW_BATTERY_PCT (+9 more)
 
 ### Community 30 - "Call"
-Cohesion: 0.10
+Cohesion: 0.18
 Nodes (10): CallActions, CallScreen(), Controls(), IncomingControls(), Labelled(), Preview(), Round(), Status() (+2 more)
 
 ### Community 44 - "DeviceReader.kt"
-Cohesion: 0.18
-Nodes (3): deviceReadings(), BroadcastReceiver, read()
+Cohesion: 0.10
+Nodes (7): deviceReadings(), BroadcastReceiver, read(), bluetoothOn(), broadcasts(), BroadcastReceiver, wifiOn()
 
 ### Community 45 - "IntegrityCheckingUniffiLib"
 Cohesion: 0.06
@@ -255,205 +275,229 @@ Nodes (3): IntegrityCheckingUniffiLib, uniffiCheckApiChecksums(), uniffiCheckCon
 Cohesion: 0.05
 Nodes (10): FfiConverter, FfiConverterBoolean, FfiConverterDouble, FfiConverterLong, FfiConverterShort, FfiConverterString, FfiConverterUByte, FfiConverterUInt (+2 more)
 
-### Community 47 - "WorldRelay.kt"
-Cohesion: 0.08
-Nodes (10): untilNext(), Dht, OwnDht, RelayState, Friend, NoInternet, Off, Own (+2 more)
+### Community 47 - "NexusCoreRepository.kt"
+Cohesion: 0.05
+Nodes (11): untilNext(), Dht, OwnDht, RelayState, Friend, NoInternet, Off, Own (+3 more)
 
 ### Community 48 - "ffi.rs"
-Cohesion: 0.09
-Nodes (26): bad_input_is_refused(), flush_signals(), StarredRecord, ChatRecord, CONTACT_PREFIX, Core, data_survives_reopening_and_needs_the_right_key(), DAY (+18 more)
+Cohesion: 0.07
+Nodes (31): verify_key_proof(), bad_input_is_refused(), StarredRecord, ChatRecord, CONTACT_PREFIX, Core, data_survives_reopening_and_needs_the_right_key(), DAY (+23 more)
 
 ### Community 49 - "link.rs"
 Cohesion: 0.04
-Nodes (43): max_file_bytes(), ACK, ACK_TIMEOUT_MS, all_links_say_hello_at_the_same_moment(), announced_limit_really_fits(), AVATAR, AVATAR_WANTED, BEACON (+35 more)
-
-### Community 50 - "ShareServer.kt"
-Cohesion: 0.14
-Nodes (6): GuestMessage, GuestRoom, json(), quoted(), ShareServer, Request
+Nodes (42): ACK, ACK_TIMEOUT_MS, all_links_say_hello_at_the_same_moment(), AVATAR, AVATAR_WANTED, BEACON, CALL_ANSWER, CALL_CAMERA (+34 more)
 
 ### Community 51 - "crypto/mod.rs"
-Cohesion: 0.07
-Nodes (14): envelope_key(), ENVELOPE_OVERHEAD, MailKeys, MAX_MESSAGE, NOISE_MAX, NOISE_PATTERN, NOISE_PROLOGUE, NONCE (+6 more)
-
-### Community 53 - "NsdServiceInfo"
-Cohesion: 0.17
-Nodes (3): ResolveListener, DiscoveryListener, RegistrationListener
+Cohesion: 0.09
+Nodes (11): ENVELOPE_OVERHEAD, MailKeys, MAX_MESSAGE, NOISE_MAX, NOISE_PATTERN, NOISE_PROLOGUE, NONCE, PROOF (+3 more)
 
 ### Community 54 - ".get"
 Cohesion: 0.10
 Nodes (7): FfiConverterByteArray, FfiConverterCallbackInterface, FfiConverterRustBuffer, InternalException, UniffiHandleMap, UniffiNullRustCallStatusErrorHandler, UniffiRustCallStatusBuffer
 
 ### Community 55 - "nexus_core.kt"
-Cohesion: 0.04
-Nodes (55): close(), destroy(), Disposable, findLibraryName(), ByValue, NoHandle, UniffiCallbackInterfaceClone, UniffiCallbackInterfaceFree (+47 more)
+Cohesion: 0.05
+Nodes (30): close(), create(), destroy(), Disposable, findLibraryName(), NoHandle, UniffiCallbackInterfaceClone, UniffiCallbackInterfaceFree (+22 more)
 
-### Community 56 - "ChatsScreen"
-Cohesion: 0.07
-Nodes (37): Device, Route, Direct, Internet, Queued, Relayed, CommunityAiScreen(), ChatsScreen() (+29 more)
+### Community 56 - "Components.kt"
+Cohesion: 0.08
+Nodes (29): Chat, Device, Route, Direct, Internet, Queued, Relayed, CommunityAiScreen() (+21 more)
 
-### Community 57 - "Core"
-Cohesion: 0.27
-Nodes (5): Core, Round, Stop, Failed, Unreachable
+### Community 57 - "privacy.rs"
+Cohesion: 0.11
+Nodes (14): Privacy, insert_receipts(), ALL, AWAY, Core, friends_see_who_is_there_and_strangers_do_not(), Here, here() (+6 more)
 
 ### Community 58 - "LanRadio.kt"
+Cohesion: 0.11
+Nodes (8): Internet, isPublic(), covers(), LanRadio, LocalNetwork, localNetwork(), wifi(), NetworkCallback
+
+### Community 59 - "Theme.kt"
 Cohesion: 0.14
-Nodes (7): covers(), LanRadio, LocalNetwork, localNetwork(), sameNetwork(), wifi(), NetworkCallback
+Nodes (5): animated(), NexusTheme, Dark, Light, Palette
 
 ### Community 60 - "StorageKey.kt"
 Cohesion: 0.15
 Nodes (4): createWrappingKey(), openCore(), storageKey(), wrappingKey()
 
-### Community 61 - "BleRadio"
-Cohesion: 0.16
-Nodes (6): BleRadio, AdvertiseCallback, Client, Seen, check(), quietly()
+### Community 63 - "MeshScreen.kt"
+Cohesion: 0.09
+Nodes (15): wifiQr(), Fact(), QrCode(), Section(), Discoverable(), GatewaySection(), MeshScreen(), MeshWifiSection() (+7 more)
 
-### Community 62 - "Calls"
-Cohesion: 0.08
-Nodes (15): Call, CallMedia, CallPhase, Calling, Connected, Connecting, Ended, Reconnecting (+7 more)
+### Community 64 - "phase1_db.rs"
+Cohesion: 0.18
+Nodes (19): byte_caps_are_enforced(), CONVERSATION, crash_child(), databases_are_isolated(), envelope(), foreign_keys_are_enforced(), fresh_dir(), late_acknowledgement_cannot_delete_a_newer_item() (+11 more)
 
 ### Community 66 - "verify"
-Cohesion: 0.31
-Nodes (7): Purpose, Beacon, Document, Envelope, NoiseKey, signatures_bind_signer_message_and_purpose(), verify()
+Cohesion: 0.29
+Nodes (6): Purpose, Beacon, Document, Envelope, NoiseKey, signatures_bind_signer_message_and_purpose()
 
 ### Community 68 - "ffi/files.rs"
 Cohesion: 0.05
-Nodes (43): Hash, sha256(), FILE_PART, FILE_WAIT_MS, FILE_PRIORITY, clean_name(), Core, FileRecord (+35 more)
+Nodes (50): sha256(), FILE_PART, FILE_WAIT_MS, FileState, Expired, NoRoom, Ready, Receiving (+42 more)
 
 ### Community 71 - "CoreError"
 Cohesion: 0.08
-Nodes (25): CoreError, BadKeyLength, Crypto, InvalidAbout, InvalidAvatar, InvalidContact, InvalidEnvelope, InvalidFile (+17 more)
+Nodes (26): CoreError, BadKeyLength, Crypto, InvalidAbout, InvalidAvatar, InvalidContact, InvalidEnvelope, InvalidFile (+18 more)
 
-### Community 72 - "Step"
-Cohesion: 0.29
-Nodes (7): Step, Connected, Mtu, Services, Signal, Subscribed, Written
+### Community 72 - "BleRadio"
+Cohesion: 0.12
+Nodes (11): newToken(), BleRadio, AdvertiseCallback, Seen, Step, Connected, Mtu, Services (+3 more)
 
-### Community 73 - "CoreRepository"
-Cohesion: 0.05
-Nodes (16): CoreRepository, Starred, attempt(), markRead(), openFile(), pin(), react(), removeFile() (+8 more)
+### Community 73 - "ViewModels.kt"
+Cohesion: 0.13
+Nodes (17): acceptFriend(), attempt(), contactCode(), declineFriend(), markRead(), openFile(), pin(), react() (+9 more)
 
 ### Community 75 - "ffi/mail.rs"
-Cohesion: 0.10
-Nodes (25): gateway_use_is_counted_per_day(), carriers_learn_nothing_and_their_failures_lose_nothing(), DhtNode, FakeDht, friends(), GRACE, link(), MailCarrier (+17 more)
+Cohesion: 0.05
+Nodes (48): carriers_learn_nothing_and_their_failures_lose_nothing(), Core, DhtNode, FakeDht, friends(), GRACE, link(), MailCarrier (+40 more)
 
 ### Community 76 - "StickerFiles.kt"
-Cohesion: 0.12
-Nodes (13): animatedWebp(), Crop, decodeSticker(), drawCaption(), drawCropped(), gifToWebp(), square(), starterSticker() (+5 more)
+Cohesion: 0.22
+Nodes (6): animatedWebp(), decodeSticker(), gifToWebp(), toSticker(), webp(), webpUnder()
 
 ### Community 80 - "Id"
-Cohesion: 0.05
-Nodes (18): ChatSettings, Details, PrivateDb, reaction_row(), Reactions, Signal, TRAVEL_MS, FileInfo (+10 more)
+Cohesion: 0.07
+Nodes (9): ChatSettings, Details, PrivateDb, reaction_row(), Signal, FileInfo, part_row(), PrivateDb (+1 more)
 
-### Community 100 - "Delivery"
-Cohesion: 0.33
-Nodes (5): Delivery, Delivered, Failed, Queued, Sent
+### Community 99 - "ffi/chat.rs"
+Cohesion: 0.10
+Nodes (19): AVATAR_EDGE, HOUR, is_avatar(), MAX_ABOUT_CHARS, MAX_AVATAR, MAX_EMOJI, MAX_KEEP_HOURS, MAX_READ (+11 more)
+
+### Community 100 - "Gateway.kt"
+Cohesion: 0.12
+Nodes (4): connectTarget(), parseTarget(), readHead(), SharingState
 
 ### Community 102 - "VoicePlayer"
-Cohesion: 0.17
-Nodes (4): VoiceNote, VoicePlayer, Bytes, VoiceRecorder
+Cohesion: 0.18
+Nodes (3): VoicePlayer, Bytes, VoiceRecorder
 
 ### Community 103 - "Link"
-Cohesion: 0.19
-Nodes (8): beacon_frame(), InFlight, Link, Phase, Broken, Handshake, Open, State
+Cohesion: 0.12
+Nodes (12): beacon_frame(), InFlight, Link, Phase, Broken, Handshake, Open, PRESENCE (+4 more)
+
+### Community 104 - "db/chat.rs"
+Cohesion: 0.15
+Nodes (5): Hash, Reactions, TRAVEL_MS, PrivateDb, Sticker
 
 ### Community 105 - "Core"
-Cohesion: 0.18
+Cohesion: 0.20
 Nodes (3): clean_name(), Core, open_chat()
 
-### Community 106 - "ChatExtras.kt"
+### Community 106 - "CallScreen.kt"
 Cohesion: 0.06
-Nodes (22): Chat, Message, ChatInfo(), Look, preview(), Quote(), ReactionPicker(), Reactions() (+14 more)
+Nodes (8): preview(), Quote(), ReactionPicker(), Reactions(), swipeToReply(), wallpaper(), durationLabel(), MicButton()
 
 ### Community 108 - "only_message"
-Cohesion: 0.17
-Nodes (30): a_gateway_serves_friends_and_only_while_it_is_on(), beacons_spread_and_count_hops(), befriend(), broken_or_hostile_links_die(), connect(), conservation_pauses_files_but_not_messages(), conservation_still_sends_and_relays(), file() (+22 more)
+Cohesion: 0.15
+Nodes (30): a_gateway_serves_friends_and_only_while_it_is_on(), announced_limit_really_fits(), beacons_spread_and_count_hops(), befriend(), broken_or_hostile_links_die(), call_signals_cross_between_contacts_only(), connect(), conservation_pauses_files_but_not_messages() (+22 more)
 
 ### Community 109 - "UniffiLib"
 Cohesion: 0.04
 Nodes (6): RustBuffer, ByReference, ByValue, uniffiEnsureInitialized(), UniffiLib, UniffiRustFutureContinuationCallback
 
+### Community 115 - "Identity"
+Cohesion: 0.23
+Nodes (4): claiming_someone_elses_identity_fails(), connect(), Handshake, Identity
+
 ### Community 116 - "CallSignal"
 Cohesion: 0.13
 Nodes (14): CallSignal, Answer, Camera, Direct, Hangup, IceCandidate, Offer, Ringing (+6 more)
 
+### Community 117 - "UniffiRustCallStatus"
+Cohesion: 0.07
+Nodes (32): FfiConverterByRefBytes, ForeignBytes, ByValue, UniffiForeignFutureDroppedCallbackStruct, UniffiByValue, UniffiForeignFutureResultF32, UniffiByValue, UniffiForeignFutureResultF64 (+24 more)
+
 ### Community 121 - "Mesh.kt"
-Cohesion: 0.14
-Nodes (4): Mesh, Entry, Pipe, TunnelMessage
+Cohesion: 0.09
+Nodes (7): CallMessage, CallPath, Mesh, Entry, Pipe, TunnelMessage, SocketPipe
 
 ### Community 122 - "ffi/stickers.rs"
-Cohesion: 0.14
-Nodes (14): is_avatar(), dir(), animated(), Core, is_safe_sticker(), MAX_ANIMATED, MAX_EDGE, MAX_KEPT (+6 more)
+Cohesion: 0.17
+Nodes (12): dir(), animated(), Core, is_safe_sticker(), MAX_ANIMATED, MAX_EDGE, MAX_KEPT, MAX_STICKER (+4 more)
+
+### Community 126 - "StickerMaker"
+Cohesion: 0.27
+Nodes (7): Crop, drawCaption(), drawCropped(), square(), starterSticker(), CropSquare(), StickerMaker()
 
 ### Community 130 - "AwareRadio.kt"
-Cohesion: 0.08
-Nodes (8): newToken(), acceptCancellable(), attempt(), AwareRadio, AttachCallback, DiscoverySessionCallback, DiscoverySessionCallback, host()
-
-### Community 131 - "CoreTest.kt"
-Cohesion: 0.06
-Nodes (4): DeviceReadings, CoreTest, Phone, stop()
+Cohesion: 0.07
+Nodes (8): acceptCancellable(), attempt(), AwareRadio, AttachCallback, DiscoverySessionCallback, DiscoverySessionCallback, NetworkCallback, host()
 
 ### Community 132 - "Outcome"
 Cohesion: 0.22
 Nodes (8): flood_of_relayed_messages_never_blocks_ours(), Outcome, Delivered, FileDone, FilesPaused, Refused, Relayed, relayed_files_never_push_out_messages()
 
-### Community 137 - "ioexception"
-Cohesion: 0.07
-Nodes (6): MediaBridge, Outside, CallPath, SocketPipe, FakeMedia, Phase 6A calls
+### Community 137 - "CoreTest.kt"
+Cohesion: 0.05
+Nodes (12): MediaState, Connected, Interrupted, MediaBridge, Outside, DeviceReadings, CoreTest, FakeMedia (+4 more)
 
-### Community 140 - "Phase 7: swarm AI"
-Cohesion: 0.06
-Nodes (27): Energy-proportional design, How to measure, Not done, Targets, When Wi-Fi does not sleep, Where the energy went, and what changed, 2. Models, 3. When it may work (+19 more)
+### Community 140 - "Energy-proportional design"
+Cohesion: 0.20
+Nodes (6): Energy-proportional design, How to measure, Not done, Targets, When Wi-Fi does not sleep, Where the energy went, and what changed
 
 ### Community 142 - ".handle_frame"
-Cohesion: 0.25
-Nodes (7): LinkUpdate, TunnelFrame, TunnelKind, Ack, Close, Data, Open
+Cohesion: 0.40
+Nodes (5): TunnelKind, Ack, Close, Data, Open
 
-### Community 171 - "UniffiCleaner"
-Cohesion: 0.27
-Nodes (5): create(), UniffiCleaner, Cleanable, UniffiJnaCleanable, UniffiJnaCleaner
+### Community 170 - "OpenMoji.kt"
+Cohesion: 0.35
+Nodes (3): matching(), OpenMoji, OpenMojiPack
 
-### Community 179 - "Android.kt"
-Cohesion: 0.17
-Nodes (5): askForWifi(), bluetoothOn(), broadcasts(), BroadcastReceiver, wifiOn()
+### Community 174 - "Phase 7: swarm AI"
+Cohesion: 0.22
+Nodes (9): 2. Models, 3. When it may work, 4. Learning together, 5. Milestones, 6. Risks and open questions, Attacks, Phase 7: swarm AI, Proof of a real phone (+1 more)
 
-### Community 183 - "ffi/chat.rs"
-Cohesion: 0.11
-Nodes (25): AVATAR_EDGE, chat(), Core, disappearing_messages_stay_gone_and_their_numbers_are_not_reused(), friends(), HOUR, MAX_ABOUT_CHARS, MAX_AVATAR (+17 more)
+### Community 178 - "CallPhase"
+Cohesion: 0.29
+Nodes (7): CallPhase, Calling, Connected, Connecting, Ended, Reconnecting, Ringing
 
-### Community 185 - "src/mail.rs"
-Cohesion: 0.11
-Nodes (19): DAY_MS, Entry, hostile_requests_and_indexes_are_refused(), Index, MailKeys, MAX_ACKS, MAX_CHUNKS, MAX_ITEM (+11 more)
+### Community 179 - "Repo"
+Cohesion: 0.40
+Nodes (5): Answer, Repo, Private, Shared, 1. The wall between the two databases
+
+### Community 183 - "from_hex"
+Cohesion: 0.19
+Nodes (12): chat(), Core, disappearing_messages_stay_gone_and_their_numbers_are_not_reused(), friends(), older_versions_and_strangers_see_no_signals_as_messages(), reactions_and_replies_reach_the_friend_even_through_a_relay(), stars_pins_and_looks_are_kept_per_chat(), take_signal() (+4 more)
+
+### Community 185 - "Shape"
+Cohesion: 0.33
+Nodes (6): Look, Shape, Circles, Plus, Squares, Waves
 
 ### Community 186 - "uniffiRustCall"
 Cohesion: 0.22
 Nodes (4): `contactCode`(), UniffiCleanAction, uniffiCloneHandle(), uniffiRustCall()
 
-### Community 199 - "CryptoError"
-Cohesion: 0.18
-Nodes (11): CryptoError, BadRecipientKey, Decrypt, Encrypt, HandshakeIncomplete, InvalidSignature, MalformedEnvelope, MalformedHandshake (+3 more)
+### Community 195 - "Roadmap"
+Cohesion: 0.33
+Nodes (6): Built: internet gateway, Optional later: webhook bridge, Phase 6B, built: browser chat over a local hotspot, Phase 6B, built: SMS fallback, Phase 6D, built: worldwide relay over the BitTorrent DHT (BEP 44), Roadmap
+
+### Community 196 - "NEXUS"
+Cohesion: 0.33
+Nodes (6): Build, Features, License, NEXUS, Privacy and security, Roadmap
 
 ### Community 200 - "friends.rs"
-Cohesion: 0.13
-Nodes (12): fits_request(), MAX_MET, MAX_REQUEST_MESSAGES, MAX_REQUEST_TEXT, MAX_REQUESTS, UNNAMED, MAX_NAME_CHARS, parse_content() (+4 more)
+Cohesion: 0.10
+Nodes (19): FriendRequest, Declined, Received, Sent, fits_request(), MAX_MET, MAX_REQUEST_MESSAGES, MAX_REQUEST_TEXT (+11 more)
 
 ## Knowledge Gaps
 - **163 isolated node(s):** `Direct`, `Relayed`, `Internet`, `Queued`, `WifiAware` (+158 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 916 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **130 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 924 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **131 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `ConversationScreen()` connect `ChatExtras.kt` to `AwareRadio.kt`, `NexusApp.kt`, `VoicePlayer`, `ffi/stickers.rs`, `CoreRepository`, `ConversationScreen.kt`, `DeviceReader.kt`, `PhoneInvite.kt`, `nexus_core.kt`, `MediaDrawer.kt`, `ChatsScreen`, `Calls`?**
-  _High betweenness centrality (0.162) - this node is a cross-community bridge._
-- **Are the 6 inferred relationships involving `PeerId` (e.g. with `.avatar_for()` and `.details_for()`) actually correct?**
-  _`PeerId` has 6 INFERRED edges - model-reasoned connections that need verification._
+- **Why does `ConversationScreen()` connect `Components.kt` to `AwareRadio.kt`, `NexusApp.kt`, `VoicePlayer`, `ConversationScreen.kt`, `CallScreen.kt`, `DeviceReader.kt`, `PhoneInvite.kt`, `ByteArray`, `MediaDrawer.kt`, `ffi/stickers.rs`, `Calls`?**
+  _High betweenness centrality (0.094) - this node is a cross-community bridge._
+- **Are the 10 inferred relationships involving `PeerId` (e.g. with `.avatar_for()` and `.details_for()`) actually correct?**
+  _`PeerId` has 10 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `Direct`, `Relayed`, `Internet` to the rest of the system?**
   _163 weakly-connected nodes found - possible documentation gaps or missing edges._
-- **Should `MeshWifi.kt` be split into smaller, more focused modules?**
-  _Cohesion score 0.1422924901185771 - nodes in this community are weakly interconnected._
-- **Why does `close()` connect `nexus_core.kt` to `ChatExtras.kt`?**
-  _High betweenness centrality (0.118) - this node is a cross-community bridge._
 - **Should `ProfileSection.kt` be split into smaller, more focused modules?**
-  _Cohesion score 0.10574712643678161 - nodes in this community are weakly interconnected._
-- **Why does `UniffiLib` connect `UniffiLib` to `UniffiCleaner`, `uniffiRustCallWithError`, `ForeignBytes`, `.get`, `nexus_core.kt`, `uniffiRustCall`?**
-  _High betweenness centrality (0.076) - this node is a cross-community bridge._
+  _Cohesion score 0.06887755102040816 - nodes in this community are weakly interconnected._
+- **Why does `UniffiLib` connect `UniffiLib` to `uniffiRustCallWithError`, `UniffiRustCallStatus`, `.get`, `nexus_core.kt`, `uniffiRustCall`?**
+  _High betweenness centrality (0.065) - this node is a cross-community bridge._
+- **Should `db/mod.rs` be split into smaller, more focused modules?**
+  _Cohesion score 0.10227272727272728 - nodes in this community are weakly interconnected._
+- **Why does `PeerId` connect `PeerId` to `db/mod.rs`, `Outcome`, `Identity`, `PeerId`, `Result`, `SharedDb`, `ffi.rs`, `link.rs`, `crypto/mod.rs`, `from_hex`, `privacy.rs`, `ffi/files.rs`, `Session`, `friends.rs`, `ffi/mail.rs`, `Id`, `ffi/chat.rs`, `Link`, `db/chat.rs`, `Core`, `Identity`?**
+  _High betweenness centrality (0.062) - this node is a cross-community bridge._

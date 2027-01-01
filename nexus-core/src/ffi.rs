@@ -6,6 +6,7 @@ mod files;
 mod friends;
 mod link;
 mod mail;
+mod privacy;
 mod stickers;
 
 use std::collections::HashMap;
@@ -122,6 +123,8 @@ pub struct ChatRecord {
     pub wallpaper: u32,
     /// New messages disappear after this time. 0 = never.
     pub keep_hours: u32,
+    /// When the friend last had Nexus open near us, if both sides share that.
+    pub last_seen: Option<i64>,
     /// Oldest first.
     pub messages: Vec<MessageRecord>,
 }
@@ -140,6 +143,8 @@ pub struct MessageRecord {
     /// The message that this one answers. It may not be here.
     pub reply_to: Option<String>,
     pub starred: bool,
+    /// Ours, and the friend said that they read it.
+    pub read: bool,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -203,7 +208,7 @@ pub fn device_limits(profile: DeviceProfile) -> DeviceLimits {
 
 /// Both databases and this device's identity. Calls block, so keep them off the main thread.
 /// Locks are always taken in this order: a link's own state, `private`, `shared`, `routes`,
-/// `met`. `links` and `mail` come last, and never together.
+/// `met` or `here`. `links` and `mail` come last, and never together.
 #[derive(uniffi::Object)]
 pub struct Core {
     private: Mutex<PrivateDb>,
@@ -217,6 +222,9 @@ pub struct Core {
     met: Mutex<HashMap<PeerId, String>>,
     /// Goes up when links should tell the other side our name and who our friends are again.
     profile_version: AtomicU32,
+    here: Mutex<privacy::Here>,
+    /// Goes up when links should check what to tell friends about us being here.
+    presence_version: AtomicU32,
     /// The file sent last, split already.
     encoded: Mutex<Option<Arc<ShardedObject>>>,
     links: Mutex<Links>,
@@ -261,6 +269,8 @@ impl Core {
             gateway: AtomicBool::new(false),
             met: Mutex::default(),
             profile_version: AtomicU32::new(1),
+            here: Mutex::default(),
+            presence_version: AtomicU32::new(1),
             encoded: Mutex::default(),
             links: Mutex::new(Links::new(now)),
             mail: Mutex::default(),
@@ -328,6 +338,7 @@ impl Core {
         let private = lock(&self.private);
         private.prune_messages(now)?;
         let shared = lock(&self.shared);
+        let allowed = private.privacy()?;
         let mut chats = Vec::new();
         for c in private.conversations()? {
             let request = match &c.peer_id {
@@ -337,16 +348,30 @@ impl Core {
             let mut reactions = private.reactions(&c.id)?;
             let replies = private.replies(&c.id)?;
             let starred = private.starred_ids(&c.id)?;
+            let read = if allowed.read_receipts {
+                private.read_ids(&c.id)?
+            } else {
+                Default::default()
+            };
             let mut messages = Vec::new();
             for (m, outbox_id) in private.messages(&c.id, MESSAGES_PER_CHAT)? {
                 let id = m.id;
                 let (my_reaction, their_reaction) = reactions.remove(&id).unwrap_or_default();
+                let record = self.message_record(&private, &shared, m, outbox_id, now)?;
+                let read = read.contains(&id);
                 messages.push(MessageRecord {
+                    // It went through a relay, whose word comes later or never.
+                    delivery: if read {
+                        Delivery::Delivered
+                    } else {
+                        record.delivery
+                    },
+                    read,
                     my_reaction,
                     their_reaction,
                     reply_to: replies.get(&id).map(|t| to_hex(t)),
                     starred: starred.contains(&id),
-                    ..self.message_record(&private, &shared, m, outbox_id, now)?
+                    ..record
                 });
             }
             let settings = private.chat_settings(&c.id)?;
@@ -371,15 +396,14 @@ impl Core {
                     .transpose()?,
                 wallpaper: settings.wallpaper,
                 keep_hours: settings.keep_ms.map_or(0, |ms| (ms / 3_600_000) as u32),
+                last_seen: match &c.peer_id {
+                    Some(peer) if allowed.presence => private.last_seen(peer)?,
+                    _ => None,
+                },
                 messages,
             });
         }
         Ok(chats)
-    }
-
-    pub fn mark_read(&self, chat_id: String) -> Result<()> {
-        let chat = from_hex(&chat_id).ok_or(CoreError::UnknownChat)?;
-        Ok(lock(&self.private).mark_read(&chat)?)
     }
 
     /// Saves the message, then seals and queues it. Once this returns, the message is safe:
@@ -435,7 +459,7 @@ impl Core {
 
 /// Not exported: only links call these.
 impl Core {
-    /// Without what [`Self::chats`] adds: reactions, the reply and the star.
+    /// Without what [`Self::chats`] adds: reactions, the reply, the star, and whether it was read.
     fn message_record(
         &self,
         private: &PrivateDb,
@@ -451,7 +475,12 @@ impl Core {
                 None => false,
             };
         Ok(MessageRecord {
-            file: self.file_record(private, &m.id)?,
+            // Files have no text. Looking for one in every message takes most of the time.
+            file: if m.body.is_empty() {
+                self.file_record(private, &m.id)?
+            } else {
+                None
+            },
             id: to_hex(&m.id),
             mine: m.sender_id.is_none(),
             text: m.body,
@@ -465,6 +494,7 @@ impl Core {
             their_reaction: None,
             reply_to: None,
             starred: false,
+            read: false,
         })
     }
 

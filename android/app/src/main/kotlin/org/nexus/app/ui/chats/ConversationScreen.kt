@@ -44,6 +44,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,15 +59,18 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -85,6 +89,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.nexus.app.R
@@ -109,6 +114,7 @@ import org.nexus.app.ui.Composer
 import org.nexus.app.ui.Glyph
 import org.nexus.app.ui.Notice
 import org.nexus.app.ui.RoutePill
+import org.nexus.app.ui.presenceLabel
 import org.nexus.app.ui.theme.palette
 import org.nexus.app.ui.timeLabel
 
@@ -254,8 +260,21 @@ fun ConversationScreen(
         )
     }
     val list = rememberLazyListState()
-    // Follow new messages. The list is reversed, so item 0 is the newest.
-    LaunchedEffect(chat.messages.size) { if (shown == null) list.animateScrollToItem(0) }
+    // Follow new messages, unless the user is reading older ones. The list is reversed, so item 0 is the newest.
+    var following by remember { mutableStateOf(shown == null) }
+    LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.drop(1).collect { if (!it) following = !list.canScrollBackward } }
+    val newest = chat.messages.lastOrNull()
+    LaunchedEffect(newest?.id) { if (shown == null && (following || newest?.mine == true)) list.animateScrollToItem(0) }
+    /** Goes up with each change of the text. 0 = not typing. */
+    var typed by remember { mutableIntStateOf(0) }
+    LaunchedEffect(typed) {
+        vm.typing(chat.id.takeIf { typed > 0 && chat.peerId != null })
+        if (typed > 0) {
+            delay(5.seconds)
+            typed = 0
+        }
+    }
+    DisposableEffect(Unit) { onDispose { vm.typing(null) } }
     var replyingTo by rememberSaveable { mutableStateOf<String?>(null) }
     val answered = chat.messages.find { it.id == replyingTo }
     /** Stands out for a moment. */
@@ -294,7 +313,13 @@ fun ConversationScreen(
                             ChatAvatar(chat, Modifier.size(40.dp))
                             Column {
                                 Text(chat.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                RoutePill(chat.route)
+                                val label = presenceLabel(chat)
+                                if (label == null) RoutePill(chat.route)
+                                else Text(
+                                    label,
+                                    style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    color = if (chat.typing || chat.online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     },
@@ -338,6 +363,7 @@ fun ConversationScreen(
                     Composer(
                         hint = if (chat.route == Route.Queued) "Message, sends when in range" else "Message",
                         onSend = {
+                            typed = 0
                             error = onSend(it, answered?.id)?.let { reason -> "Message not saved" to reason }
                             if (error == null) replyingTo = null
                             // Saved either way. Asks once per visit, so that a no stays a no.
@@ -366,9 +392,15 @@ fun ConversationScreen(
                         },
                         insert = emoji,
                         onFocus = { drawer = false },
+                        onType = { typed = if (it) typed + 1 else 0 },
                     )
                     if (drawer) MediaDrawer(stickers, { emoji.tryEmit(it) }, { content, gif -> sendSticker(chat.id, content, gif) }) { drawer = false }
                 }
+            }
+        },
+        floatingActionButton = {
+            if (!following) SmallFloatingActionButton({ scope.launch { list.animateScrollToItem(0) } }, containerColor = MaterialTheme.colorScheme.surface) {
+                Glyph(R.drawable.ic_back, "Newest message", Modifier.size(20.dp).rotate(-90f))
             }
         },
         containerColor = MaterialTheme.colorScheme.background,
@@ -463,6 +495,9 @@ private fun CallButton(@DrawableRes icon: Int, label: String, blocked: String?, 
     }
 }
 
+/** The usual blue cannot be seen on a blue bubble. */
+private val ReadOnBubble = Color(0xFF67E8F9)
+
 private val STUCK_AFTER = 2.minutes
 
 /** Files above this many bytes need minutes without Wi-Fi. */
@@ -539,7 +574,7 @@ private fun Details(message: Message, content: Color, modifier: Modifier) {
         if (message.starred) Text("★", Modifier.semantics { contentDescription = "Starred" }, style = MaterialTheme.typography.labelSmall, color = content)
         Text(timeLabel(message.sentAt), style = MaterialTheme.typography.labelSmall, color = content)
         Glyph(R.drawable.ic_lock, "Encrypted", Modifier.size(11.dp), content)
-        if (message.mine) DeliveryTick(message.delivery, content)
+        if (message.mine) DeliveryTick(message, content, if (content == Color.White) ReadOnBubble else MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -699,9 +734,9 @@ private fun FileContent(file: FileRecord, message: Message, saving: Boolean, con
 }
 
 @Composable
-fun DeliveryTick(delivery: Delivery, tint: Color) = when (delivery) {
+fun DeliveryTick(message: Message, tint: Color, read: Color) = when (message.delivery) {
     Delivery.QUEUED -> Glyph(R.drawable.ic_queued, "Queued", Modifier.size(14.dp), tint)
     Delivery.SENT -> Glyph(R.drawable.ic_sent, "Sent", Modifier.size(14.dp), tint)
     Delivery.FAILED -> Glyph(R.drawable.ic_close, "Not delivered", Modifier.size(14.dp), tint)
-    Delivery.DELIVERED -> Glyph(R.drawable.ic_delivered, "Delivered", Modifier.size(16.dp), tint)
+    Delivery.DELIVERED -> Glyph(R.drawable.ic_delivered, if (message.read) "Read" else "Delivered", Modifier.size(16.dp), if (message.read) read else tint)
 }

@@ -23,6 +23,8 @@ import org.nexus.app.core.ffi.Link
 import org.nexus.app.core.ffi.MailCarrier
 import org.nexus.app.core.ffi.MailReport
 import org.nexus.app.core.ffi.MessageRecord
+import org.nexus.app.core.ffi.Presence
+import org.nexus.app.core.ffi.Privacy
 import org.nexus.app.core.ffi.ProfileRecord
 import org.nexus.app.core.ffi.Reach
 import org.nexus.app.core.ffi.StatusRecord
@@ -41,6 +43,7 @@ class NexusCoreRepository(
     override val device = MutableStateFlow<Device?>(null)
     override val mesh = MutableStateFlow<MeshState?>(null)
     override val profile = MutableStateFlow<ProfileRecord?>(null)
+    override val privacy = MutableStateFlow<Privacy?>(null)
     override val simulateLowBattery = MutableStateFlow(false)
     private val _startupError = MutableStateFlow<String?>(null)
     override val startupError: StateFlow<String?> = _startupError.asStateFlow()
@@ -48,6 +51,8 @@ class NexusCoreRepository(
     // Written by the mesh.
     val neighbours = MutableStateFlow<List<Neighbour>>(emptyList())
     val radios = MutableStateFlow<Map<Radio, RadioState>>(emptyMap())
+    /** Of connected friends who share it. */
+    val presence = MutableStateFlow<Map<String, Presence>>(emptyMap())
 
     /** Changes when there may be something new to send. */
     val outgoing = MutableStateFlow(0)
@@ -55,10 +60,12 @@ class NexusCoreRepository(
     val written = MutableStateFlow(0)
     private val meshChanges = Channel<Unit>(Channel.CONFLATED)
 
-    /** One call at a time, so an older snapshot never replaces a newer one. Guards the three below. */
+    /** One call at a time, so an older snapshot never replaces a newer one. Guards the five below. */
     private val dispatcher = Dispatchers.IO.limitedParallelism(1)
     private var core: Core? = null
     private var applied: DeviceLimits? = null
+    private var typingIn: String? = null
+    private var onScreen = false
     private var records: Pair<List<ChatRecord>, StatusRecord>? = null
 
     init {
@@ -66,7 +73,7 @@ class NexusCoreRepository(
             combine(readings, simulateLowBattery) { real, low -> if (low) real.copy(batteryPct = 12) else real }
                 .collect(::onReadings)
         }
-        scope.launch(dispatcher) { combine(neighbours, radios) { _, _ -> }.collect { publish() } }
+        scope.launch(dispatcher) { combine(neighbours, radios, presence, privacy) { _, _, _, _ -> }.collect { publish() } }
         scope.launch(dispatcher) {
             for (change in meshChanges) {
                 outgoing.update { it + 1 } // a message taken from one device may go on to another
@@ -84,7 +91,11 @@ class NexusCoreRepository(
         try {
             val open = core
             if (open == null) {
-                core = openCore(profile).also { this.profile.value = it.ownProfile() }
+                core = openCore(profile).also {
+                    this.profile.value = it.ownProfile()
+                    privacy.value = it.privacy()
+                    it.setOnScreen(onScreen)
+                }
                 applied = limits
             } else if (limits != applied) {
                 open.setProfile(profile, now())
@@ -103,7 +114,31 @@ class NexusCoreRepository(
         if (core != null) device.value = Device(r, profile, limits)
     }
 
-    override suspend fun markRead(chatId: String) = change { it.markRead(chatId) }
+    override suspend fun markRead(chatId: String) {
+        change { if (it.markRead(chatId, now())) outgoing.update { n -> n + 1 } }
+    }
+
+    override suspend fun setPrivacy(privacy: Privacy) {
+        change {
+            it.setPrivacy(privacy)
+            this.privacy.value = it.privacy()
+        }
+        outgoing.update { it + 1 }
+    }
+
+    override suspend fun setTyping(chatId: String?) = withContext(dispatcher) {
+        if (chatId == typingIn) return@withContext
+        opened().setTyping(chatId)
+        typingIn = chatId
+        outgoing.update { it + 1 }
+    }
+
+    /** Whether the user has the app open. */
+    suspend fun setOnScreen(on: Boolean) = withContext(dispatcher) {
+        onScreen = on
+        core?.setOnScreen(on)
+        outgoing.update { it + 1 }
+    }
 
     override suspend fun send(chatId: String, text: String, replyTo: String?) {
         change { it.sendReply(chatId, text, replyTo, now()) }
@@ -269,20 +304,22 @@ class NexusCoreRepository(
                 chat.peerId in online -> Route.Internet
                 else -> Route.Queued
             }
-            chat.toChat(route, near[chat.peerId])
+            chat.toChat(route, near[chat.peerId], chat.peerId?.let(presence.value::get), privacy.value)
         }
         mesh.value = status.toMesh(near, relayed, radios.value)
     }
 }
 
-private fun ChatRecord.toChat(route: Route, link: Neighbour?) = Chat(
+private fun ChatRecord.toChat(route: Route, link: Neighbour?, presence: Presence?, privacy: Privacy?) = Chat(
     id, name, route, unread.toInt(),
     messages.map { it.toMessage() },
     peerId, link?.radios.orEmpty().any { it != Radio.Ble }, request,
     about, avatarId, pinned?.toMessage(), wallpaper.toInt(), keepHours.toInt(),
+    // Who hides it does not see it either.
+    presence?.online == true && privacy?.presence == true, presence?.typing == true && privacy?.typing == true, lastSeen,
 )
 
-private fun MessageRecord.toMessage() = Message(id, mine, text, sentAt, delivery, file, myReaction, theirReaction, replyTo, starred)
+private fun MessageRecord.toMessage() = Message(id, mine, text, sentAt, delivery, file, myReaction, theirReaction, replyTo, starred, read)
 
 private fun StatusRecord.toMesh(near: Map<String, Neighbour>, relayed: Set<String>, radios: Map<Radio, RadioState>) = MeshState(
     contacts = peers.map { Contact(it.name, keyPrefix(it.id), near[it.id], it.id in relayed, it.predictability) },

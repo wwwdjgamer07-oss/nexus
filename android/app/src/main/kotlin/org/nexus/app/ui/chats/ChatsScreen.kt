@@ -209,13 +209,13 @@ private fun ChatRow(chat: Chat, modifier: Modifier, onClick: () -> Unit) {
                 }
             }
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                if (last?.mine == true) DeliveryTick(last.delivery, MaterialTheme.colorScheme.onSurfaceVariant)
+                if (last?.mine == true && !chat.typing) DeliveryTick(last, MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.primary)
                 Text(
-                    last?.preview().orEmpty(),
+                    if (chat.typing) "typing…" else last?.preview().orEmpty(),
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (unread) FontWeight.Medium else FontWeight.Normal,
-                    color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (chat.typing) MaterialTheme.colorScheme.primary else if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

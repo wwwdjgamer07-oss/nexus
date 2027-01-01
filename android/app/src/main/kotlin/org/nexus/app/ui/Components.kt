@@ -99,6 +99,16 @@ fun Pill(text: String, @DrawableRes icon: Int? = null, warn: Boolean = false) {
     }
 }
 
+/** What is known about the friend right now, or null. */
+@Composable
+fun presenceLabel(chat: Chat) = when {
+    chat.typing -> "typing…"
+    chat.online -> "Online"
+    chat.route == Route.Direct -> "In range"
+    chat.lastSeen != null -> "Last seen ${timeLabel(chat.lastSeen)}"
+    else -> null
+}
+
 @Composable
 fun RoutePill(route: Route) = when (route) {
     Route.Direct -> Pill("Direct", R.drawable.ic_sent)
@@ -195,8 +205,11 @@ class Avatars(private val load: suspend (peerId: String) -> ByteArray?) {
     }?.also { kept.put(avatarId, it) }
 }
 
+private val Online = Color(0xFF22C55E)
+
 val LocalAvatars = staticCompositionLocalOf { Avatars { null } }
 
+/** With a green dot while the friend has Nexus open. */
 @Composable
 fun ChatAvatar(chat: Chat, modifier: Modifier = Modifier) {
     val avatars = LocalAvatars.current
@@ -204,7 +217,13 @@ fun ChatAvatar(chat: Chat, modifier: Modifier = Modifier) {
     val picture by produceState(avatarId?.let(avatars::cached), avatarId) {
         value = if (peerId == null || avatarId == null) null else avatars.get(peerId, avatarId)
     }
-    Avatar(chat.name, modifier, picture)
+    Box {
+        Avatar(chat.name, modifier, picture)
+        if (chat.online) Box(
+            Modifier.align(Alignment.BottomEnd).size(14.dp).background(MaterialTheme.colorScheme.surface, CircleShape).padding(2.dp)
+                .background(Online, CircleShape).semantics { contentDescription = "Online" },
+        )
+    }
 }
 
 @Composable
@@ -246,6 +265,8 @@ fun Composer(
     /** Goes in where the cursor is. */
     insert: Flow<String> = emptyFlow(),
     onFocus: () -> Unit = {},
+    /** Each change by the user, and whether there is text now. */
+    onType: (Boolean) -> Unit = {},
 ) {
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     val text = field.text
@@ -274,7 +295,10 @@ fun Composer(
         leading?.invoke()
         TextField(
             value = field,
-            onValueChange = { if (it.text.length <= MAX_CHARS) field = it else field = TextFieldValue(it.text.take(MAX_CHARS), TextRange(MAX_CHARS)) },
+            onValueChange = {
+                if (it.text != text) onType(it.text.isNotBlank())
+                field = if (it.text.length <= MAX_CHARS) it else TextFieldValue(it.text.take(MAX_CHARS), TextRange(MAX_CHARS))
+            },
             modifier = Modifier.weight(1f).onFocusChanged { if (it.isFocused) onFocus() },
             enabled = enabled,
             placeholder = { Text(hint) },

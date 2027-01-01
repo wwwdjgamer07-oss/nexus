@@ -775,8 +775,6 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_nexus_core_checksum_method_core_contact_code(
     ): Int
-    external fun uniffi_nexus_core_checksum_method_core_mark_read(
-    ): Int
     external fun uniffi_nexus_core_checksum_method_core_open_link(
     ): Int
     external fun uniffi_nexus_core_checksum_method_core_send_message(
@@ -833,6 +831,16 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_nexus_core_checksum_method_core_sync_mail(
     ): Int
+    external fun uniffi_nexus_core_checksum_method_core_mark_read(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_privacy(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_set_on_screen(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_set_privacy(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_core_set_typing(
+    ): Int
     external fun uniffi_nexus_core_checksum_method_core_kept_sticker(
     ): Int
     external fun uniffi_nexus_core_checksum_method_core_remove_sticker(
@@ -856,6 +864,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_nexus_core_checksum_method_link_send_tunnel(
     ): Int
     external fun uniffi_nexus_core_checksum_method_link_send_wifi(
+    ): Int
+    external fun uniffi_nexus_core_checksum_method_link_set_bluetooth(
     ): Int
     external fun uniffi_nexus_core_checksum_method_link_set_carries_messages(
     ): Int
@@ -903,8 +913,6 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_nexus_core_fn_method_core_contact_code(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_nexus_core_fn_method_core_mark_read(`ptr`: Long,`chatId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
-    ): Unit
     external fun uniffi_nexus_core_fn_method_core_open_link(`ptr`: Long,`initiator`: Byte,`maxPacket`: Int,uniffi_out_err: Pointer, 
     ): Long
     external fun uniffi_nexus_core_fn_method_core_send_message(`ptr`: Long,`chatId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
@@ -961,6 +969,16 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_nexus_core_fn_method_core_sync_mail(`ptr`: Long,`carrier`: Long,`now`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_nexus_core_fn_method_core_mark_read(`ptr`: Long,`chatId`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_nexus_core_fn_method_core_privacy(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_nexus_core_fn_method_core_set_on_screen(`ptr`: Long,`on`: Byte,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_nexus_core_fn_method_core_set_privacy(`ptr`: Long,`privacy`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_nexus_core_fn_method_core_set_typing(`ptr`: Long,`chatId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_nexus_core_fn_method_core_kept_sticker(`ptr`: Long,`content`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_nexus_core_fn_method_core_remove_sticker(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -989,6 +1007,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_nexus_core_fn_method_link_send_wifi(`ptr`: Long,`offer`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Byte
+    external fun uniffi_nexus_core_fn_method_link_set_bluetooth(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_nexus_core_fn_method_link_set_carries_messages(`ptr`: Long,`on`: Byte,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_nexus_core_fn_method_link_set_rssi(`ptr`: Long,`dbm`: Short,uniffi_out_err: Pointer, 
@@ -1172,9 +1192,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_nexus_core_checksum_method_core_contact_code() and 0xFFFF) != 30178) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_nexus_core_checksum_method_core_mark_read() and 0xFFFF) != 18378) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
     if ((lib.uniffi_nexus_core_checksum_method_core_open_link() and 0xFFFF) != 48031) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1259,6 +1276,21 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_nexus_core_checksum_method_core_sync_mail() and 0xFFFF) != 14329) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_nexus_core_checksum_method_core_mark_read() and 0xFFFF) != 31988) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_privacy() and 0xFFFF) != 37836) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_set_on_screen() and 0xFFFF) != 4239) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_set_privacy() and 0xFFFF) != 3907) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_core_set_typing() and 0xFFFF) != 59194) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_nexus_core_checksum_method_core_kept_sticker() and 0xFFFF) != 30296) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1293,6 +1325,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_link_send_wifi() and 0xFFFF) != 27826) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_nexus_core_checksum_method_link_set_bluetooth() and 0xFFFF) != 57778) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_nexus_core_checksum_method_link_set_carries_messages() and 0xFFFF) != 61676) {
@@ -1841,7 +1876,7 @@ public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
 /**
  * Both databases and this device's identity. Calls block, so keep them off the main thread.
  * Locks are always taken in this order: a link's own state, `private`, `shared`, `routes`,
- * `met`. `links` and `mail` come last, and never together.
+ * `met` or `here`. `links` and `mail` come last, and never together.
  */
 public interface CoreInterface {
     
@@ -1857,8 +1892,6 @@ public interface CoreInterface {
      * Public keys to give to a friend. Safe to share; it proves the keys belong together.
      */
     fun `contactCode`(): kotlin.String
-    
-    fun `markRead`(`chatId`: kotlin.String)
     
     /**
      * Starts a connection to a nearby device. `initiator` is the side that connected;
@@ -1992,6 +2025,26 @@ public interface CoreInterface {
     fun `syncMail`(`carrier`: MailCarrier, `now`: kotlin.Long): MailReport
     
     /**
+     * Marks everything in the chat as read and tells the friend, if the user allows it.
+     * False if there was nothing new.
+     */
+    fun `markRead`(`chatId`: kotlin.String, `now`: kotlin.Long): kotlin.Boolean
+    
+    fun `privacy`(): Privacy
+    
+    fun `setOnScreen`(`on`: kotlin.Boolean)
+    
+    /**
+     * What is turned off is neither told to friends nor shown about them.
+     */
+    fun `setPrivacy`(`privacy`: Privacy)
+    
+    /**
+     * The chat in which the user is typing right now.
+     */
+    fun `setTyping`(`chatId`: kotlin.String?)
+    
+    /**
      * The one in the collection that looks exactly like this.
      */
     fun `keptSticker`(`content`: kotlin.ByteArray): StickerRecord?
@@ -2021,7 +2074,7 @@ public interface CoreInterface {
 /**
  * Both databases and this device's identity. Calls block, so keep them off the main thread.
  * Locks are always taken in this order: a link's own state, `private`, `shared`, `routes`,
- * `met`. `links` and `mail` come last, and never together.
+ * `met` or `here`. `links` and `mail` come last, and never together.
  */
 open class Core: Disposable, AutoCloseable, CoreInterface
 {
@@ -2184,20 +2237,6 @@ open class Core: Disposable, AutoCloseable, CoreInterface
     }
     )
     }
-    
-
-    
-    @Throws(CoreException::class)override fun `markRead`(`chatId`: kotlin.String)
-        = 
-    callWithHandle {
-    uniffiRustCallWithError(CoreException) { _status ->
-    UniffiLib.uniffi_nexus_core_fn_method_core_mark_read(
-        it,
-        
-        FfiConverterString.lower(`chatId`),_status)
-}
-    }
-    
     
 
     
@@ -2696,6 +2735,87 @@ open class Core: Disposable, AutoCloseable, CoreInterface
     }
     )
     }
+    
+
+    
+    /**
+     * Marks everything in the chat as read and tells the friend, if the user allows it.
+     * False if there was nothing new.
+     */
+    @Throws(CoreException::class)override fun `markRead`(`chatId`: kotlin.String, `now`: kotlin.Long): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_mark_read(
+        it,
+        
+        FfiConverterString.lower(`chatId`),
+        FfiConverterLong.lower(`now`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(CoreException::class)override fun `privacy`(): Privacy {
+            return FfiConverterTypePrivacy.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_privacy(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    override fun `setOnScreen`(`on`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_set_on_screen(
+        it,
+        
+        FfiConverterBoolean.lower(`on`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * What is turned off is neither told to friends nor shown about them.
+     */
+    @Throws(CoreException::class)override fun `setPrivacy`(`privacy`: Privacy)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_set_privacy(
+        it,
+        
+        FfiConverterTypePrivacy.lower(`privacy`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The chat in which the user is typing right now.
+     */
+    @Throws(CoreException::class)override fun `setTyping`(`chatId`: kotlin.String?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_core_set_typing(
+        it,
+        
+        FfiConverterOptionalString.lower(`chatId`),_status)
+}
+    }
+    
     
 
     
@@ -3281,6 +3401,11 @@ public interface LinkInterface {
     fun `sendWifi`(`offer`: WifiOffer): kotlin.Boolean
     
     /**
+     * The user may want no files over this link.
+     */
+    fun `setBluetooth`()
+    
+    /**
      * With two connections to one device, only the faster one should carry messages.
      */
     fun `setCarriesMessages`(`on`: kotlin.Boolean)
@@ -3506,6 +3631,21 @@ open class Link: Disposable, AutoCloseable, LinkInterface
     }
     )
     }
+    
+
+    
+    /**
+     * The user may want no files over this link.
+     */override fun `setBluetooth`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_nexus_core_fn_method_link_set_bluetooth(
+        it,
+        _status)
+}
+    }
+    
     
 
     
@@ -3951,6 +4091,11 @@ data class ChatRecord (
     val `keepHours`: kotlin.UInt
     , 
     /**
+     * When the friend last had Nexus open near us, if both sides share that.
+     */
+    val `lastSeen`: kotlin.Long?
+    , 
+    /**
      * Oldest first.
      */
     val `messages`: List<MessageRecord>
@@ -3980,6 +4125,7 @@ public object FfiConverterTypeChatRecord: FfiConverterRustBuffer<ChatRecord> {
             FfiConverterOptionalTypeMessageRecord.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
+            FfiConverterOptionalLong.read(buf),
             FfiConverterSequenceTypeMessageRecord.read(buf),
         )
     }
@@ -3995,6 +4141,7 @@ public object FfiConverterTypeChatRecord: FfiConverterRustBuffer<ChatRecord> {
             FfiConverterOptionalTypeMessageRecord.allocationSize(value.`pinned`) +
             FfiConverterUInt.allocationSize(value.`wallpaper`) +
             FfiConverterUInt.allocationSize(value.`keepHours`) +
+            FfiConverterOptionalLong.allocationSize(value.`lastSeen`) +
             FfiConverterSequenceTypeMessageRecord.allocationSize(value.`messages`)
     )
 
@@ -4009,6 +4156,7 @@ public object FfiConverterTypeChatRecord: FfiConverterRustBuffer<ChatRecord> {
             FfiConverterOptionalTypeMessageRecord.write(value.`pinned`, buf)
             FfiConverterUInt.write(value.`wallpaper`, buf)
             FfiConverterUInt.write(value.`keepHours`, buf)
+            FfiConverterOptionalLong.write(value.`lastSeen`, buf)
             FfiConverterSequenceTypeMessageRecord.write(value.`messages`, buf)
     }
 }
@@ -4297,6 +4445,11 @@ data class LinkUpdate (
      * From a friend.
      */
     val `wifi`: WifiOffer?
+    , 
+    /**
+     * From a friend.
+     */
+    val `presence`: Presence?
     
 ){
     
@@ -4318,6 +4471,7 @@ public object FfiConverterTypeLinkUpdate: FfiConverterRustBuffer<LinkUpdate> {
             FfiConverterOptionalTypeCallSignal.read(buf),
             FfiConverterOptionalTypeTunnelFrame.read(buf),
             FfiConverterOptionalTypeWifiOffer.read(buf),
+            FfiConverterOptionalTypePresence.read(buf),
         )
     }
 
@@ -4326,7 +4480,8 @@ public object FfiConverterTypeLinkUpdate: FfiConverterRustBuffer<LinkUpdate> {
             FfiConverterBoolean.allocationSize(value.`changed`) +
             FfiConverterOptionalTypeCallSignal.allocationSize(value.`call`) +
             FfiConverterOptionalTypeTunnelFrame.allocationSize(value.`tunnel`) +
-            FfiConverterOptionalTypeWifiOffer.allocationSize(value.`wifi`)
+            FfiConverterOptionalTypeWifiOffer.allocationSize(value.`wifi`) +
+            FfiConverterOptionalTypePresence.allocationSize(value.`presence`)
     )
 
     override fun write(value: LinkUpdate, buf: ByteBuffer) {
@@ -4335,6 +4490,7 @@ public object FfiConverterTypeLinkUpdate: FfiConverterRustBuffer<LinkUpdate> {
             FfiConverterOptionalTypeCallSignal.write(value.`call`, buf)
             FfiConverterOptionalTypeTunnelFrame.write(value.`tunnel`, buf)
             FfiConverterOptionalTypeWifiOffer.write(value.`wifi`, buf)
+            FfiConverterOptionalTypePresence.write(value.`presence`, buf)
     }
 }
 
@@ -4426,6 +4582,11 @@ data class MessageRecord (
     val `replyTo`: kotlin.String?
     , 
     val `starred`: kotlin.Boolean
+    , 
+    /**
+     * Ours, and the friend said that they read it.
+     */
+    val `read`: kotlin.Boolean
     
 ){
     
@@ -4452,6 +4613,7 @@ public object FfiConverterTypeMessageRecord: FfiConverterRustBuffer<MessageRecor
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -4465,7 +4627,8 @@ public object FfiConverterTypeMessageRecord: FfiConverterRustBuffer<MessageRecor
             FfiConverterOptionalString.allocationSize(value.`myReaction`) +
             FfiConverterOptionalString.allocationSize(value.`theirReaction`) +
             FfiConverterOptionalString.allocationSize(value.`replyTo`) +
-            FfiConverterBoolean.allocationSize(value.`starred`)
+            FfiConverterBoolean.allocationSize(value.`starred`) +
+            FfiConverterBoolean.allocationSize(value.`read`)
     )
 
     override fun write(value: MessageRecord, buf: ByteBuffer) {
@@ -4479,6 +4642,7 @@ public object FfiConverterTypeMessageRecord: FfiConverterRustBuffer<MessageRecor
             FfiConverterOptionalString.write(value.`theirReaction`, buf)
             FfiConverterOptionalString.write(value.`replyTo`, buf)
             FfiConverterBoolean.write(value.`starred`, buf)
+            FfiConverterBoolean.write(value.`read`, buf)
     }
 }
 
@@ -4530,6 +4694,105 @@ public object FfiConverterTypePeerRecord: FfiConverterRustBuffer<PeerRecord> {
             FfiConverterString.write(value.`name`, buf)
             FfiConverterDouble.write(value.`predictability`, buf)
             FfiConverterTypeReach.write(value.`reach`, buf)
+    }
+}
+
+
+
+data class Presence (
+    /**
+     * Has Nexus open.
+     */
+    val `online`: kotlin.Boolean
+    , 
+    val `typing`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePresence: FfiConverterRustBuffer<Presence> {
+    override fun read(buf: ByteBuffer): Presence {
+        return Presence(
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Presence) = (
+            FfiConverterBoolean.allocationSize(value.`online`) +
+            FfiConverterBoolean.allocationSize(value.`typing`)
+    )
+
+    override fun write(value: Presence, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`online`, buf)
+            FfiConverterBoolean.write(value.`typing`, buf)
+    }
+}
+
+
+
+/**
+ * What the user shares with friends, and what may arrive.
+ */
+data class Privacy (
+    val `readReceipts`: kotlin.Boolean
+    , 
+    val `typing`: kotlin.Boolean
+    , 
+    /**
+     * Online, and last seen.
+     */
+    val `presence`: kotlin.Boolean
+    , 
+    /**
+     * Photos and files also come over Bluetooth, not only over Wi-Fi. Voice notes and
+     * stickers are small and always come.
+     */
+    val `mediaAlways`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePrivacy: FfiConverterRustBuffer<Privacy> {
+    override fun read(buf: ByteBuffer): Privacy {
+        return Privacy(
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Privacy) = (
+            FfiConverterBoolean.allocationSize(value.`readReceipts`) +
+            FfiConverterBoolean.allocationSize(value.`typing`) +
+            FfiConverterBoolean.allocationSize(value.`presence`) +
+            FfiConverterBoolean.allocationSize(value.`mediaAlways`)
+    )
+
+    override fun write(value: Privacy, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`readReceipts`, buf)
+            FfiConverterBoolean.write(value.`typing`, buf)
+            FfiConverterBoolean.write(value.`presence`, buf)
+            FfiConverterBoolean.write(value.`mediaAlways`, buf)
     }
 }
 
@@ -5830,6 +6093,38 @@ public object FfiConverterOptionalUInt: FfiConverterRustBuffer<kotlin.UInt?> {
 /**
  * @suppress
  */
+public object FfiConverterOptionalLong: FfiConverterRustBuffer<kotlin.Long?> {
+    override fun read(buf: ByteBuffer): kotlin.Long? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterLong.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.Long?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterLong.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.Long?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterLong.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?> {
     override fun read(buf: ByteBuffer): kotlin.String? {
         if (buf.get().toInt() == 0) {
@@ -5948,6 +6243,38 @@ public object FfiConverterOptionalTypeMessageRecord: FfiConverterRustBuffer<Mess
         } else {
             buf.put(1)
             FfiConverterTypeMessageRecord.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypePresence: FfiConverterRustBuffer<Presence?> {
+    override fun read(buf: ByteBuffer): Presence? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypePresence.read(buf)
+    }
+
+    override fun allocationSize(value: Presence?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypePresence.allocationSize(value)
+        }
+    }
+
+    override fun write(value: Presence?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypePresence.write(value, buf)
         }
     }
 }

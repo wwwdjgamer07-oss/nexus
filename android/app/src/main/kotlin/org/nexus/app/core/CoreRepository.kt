@@ -2,6 +2,7 @@ package org.nexus.app.core
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import org.nexus.app.core.ffi.Privacy
 import org.nexus.app.core.ffi.ProfileRecord
 import org.nexus.app.core.ffi.StickerRecord
 
@@ -62,6 +63,13 @@ interface CoreRepository {
     /** Public text to give to a friend. */
     suspend fun contactCode(): String
     suspend fun addContact(code: String, name: String)
+
+    /** Null until storage is open. */
+    val privacy: StateFlow<Privacy?>
+    suspend fun setPrivacy(privacy: Privacy)
+
+    /** The chat in which the user is typing right now. */
+    suspend fun setTyping(chatId: String?)
 
     /** Null until storage is open. People nearby see the name, friends also the rest. */
     val profile: StateFlow<ProfileRecord?>

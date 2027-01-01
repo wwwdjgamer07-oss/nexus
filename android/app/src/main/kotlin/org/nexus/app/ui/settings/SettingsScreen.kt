@@ -58,6 +58,20 @@ fun SettingsScreen(vm: DeviceViewModel, relay: WorldRelay, device: Device, theme
 
         Section("Starred messages") { Button(onStarred) { Text("Open") } }
 
+        Section("Privacy") {
+            val privacy by profile.privacy.collectAsStateWithLifecycle()
+            privacy?.let { now ->
+                Toggle("Read receipts", "Friends see when you read a message, and you see when they do", now.readReceipts) { profile.setPrivacy(now.copy(readReceipts = it)) }
+                Toggle("Typing indicator", "Shown to friends in range while you write, and the same about them", now.typing) { profile.setPrivacy(now.copy(typing = it)) }
+                Toggle("Online and last seen", "Friends in range see when you have Nexus open, and you see the same about them", now.presence) { profile.setPrivacy(now.copy(presence = it)) }
+                Toggle(
+                    "Auto-download media",
+                    if (now.mediaAlways) "Always: photos and files also arrive over Bluetooth" else "Wi-Fi and Mesh Wi-Fi only: photos and files wait for it, voice notes and stickers do not",
+                    now.mediaAlways,
+                ) { profile.setPrivacy(now.copy(mediaAlways = it)) }
+            }
+        }
+
         Section("Theme") {
             Column(Modifier.selectableGroup()) {
                 NexusTheme.entries.forEach { option ->
@@ -189,3 +203,18 @@ private fun Linked(vararg parts: Any) = Text(
     style = MaterialTheme.typography.bodyMedium,
     color = MaterialTheme.colorScheme.onSurfaceVariant,
 )
+
+@Composable
+private fun Toggle(title: String, text: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = onChange),
+        Arrangement.spacedBy(12.dp),
+        Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title)
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(on, onCheckedChange = null)
+    }
+}
